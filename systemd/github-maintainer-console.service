@@ -1,0 +1,14 @@
+[Unit]
+Description=Local Maintainer Console
+After=github-maintainer-scan.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/github-maintenance/maintainer-agent
+Environment=PATH=%h/.local/bin:%h/.bun/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 %h/github-maintenance/maintainer-agent/console/console_server.py --config %h/github-maintenance/maintainer-agent/config.toml --host 127.0.0.1 --port 8787
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

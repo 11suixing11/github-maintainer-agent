@@ -1,0 +1,15 @@
+state/state.json
+state/*.json
+state/tasks/*.json
+state/tasks/*.md
+state/console/
+state/*.lock
+state/*.tmp
+config.live.toml
+config.toml
+live.env
+output/playwright/
+.playwright-cli/
+*.pyc
+__pycache__/
+.pytest_cache/

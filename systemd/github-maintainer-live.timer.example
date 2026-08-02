@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the automated GitHub maintainer cycle every 30 minutes
+
+[Timer]
+OnBootSec=15m
+OnUnitActiveSec=30m
+Persistent=true
+Unit=github-maintainer-live.service
+
+[Install]
+WantedBy=timers.target
