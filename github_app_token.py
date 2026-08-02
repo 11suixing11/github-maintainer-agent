@@ -92,7 +92,15 @@ def mint_installation_token(
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             data = json.loads(response.read().decode("utf-8"))
-    except (OSError, urllib.error.HTTPError, json.JSONDecodeError) as exc:
+    except urllib.error.HTTPError as exc:
+        try:
+            payload = json.loads(exc.read().decode("utf-8"))
+        except (OSError, json.JSONDecodeError):
+            payload = {}
+        message = payload.get("message") if isinstance(payload, dict) else None
+        detail = f" (HTTP {exc.code}{': ' + str(message) if message else ''})"
+        raise AppTokenError(f"GitHub rejected the installation token request{detail}") from exc
+    except (OSError, json.JSONDecodeError) as exc:
         raise AppTokenError("GitHub rejected the installation token request") from exc
     token = data.get("token") if isinstance(data, dict) else None
     expires_at = data.get("expires_at") if isinstance(data, dict) else None

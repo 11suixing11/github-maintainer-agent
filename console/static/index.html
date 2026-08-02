@@ -19,15 +19,17 @@
         </a>
         <div class="topbar-actions">
           <span id="modeBadge" class="status-badge"><i></i> DRY-RUN</span>
+          <span id="automationState" class="service-label">自动维护 --</span>
+          <button id="automationButton" class="button button-quiet" type="button" title="Pause or resume the background automation">Ⅱ <span>暂停自动维护</span></button>
           <button id="refreshButton" class="button button-quiet" type="button" title="Refresh local state">↻ <span>刷新</span></button>
-          <button id="scanButton" class="button button-primary" type="button" title="Run a read-only GitHub scan">▷ <span>运行扫描</span></button>
+          <button id="scanButton" class="button button-primary" type="button" title="Start one automated maintenance cycle">▷ <span>运行自动周期</span></button>
         </div>
       </header>
 
       <main>
         <section class="intro-band">
           <div>
-            <p class="eyebrow">CONTROL PLANE / 11SUIXING11</p>
+            <p class="eyebrow">CONTROL PLANE / AUTOMATED OPERATIONS</p>
             <h1>把贡献变成可判断的维护工作。</h1>
             <p class="intro-copy">先维护已有责任，再选择下一项真实问题。分析 Agent 可以并行，写入动作始终由主控和验证门禁统一裁决。</p>
           </div>
@@ -35,6 +37,7 @@
             <span class="summary-label">下一步</span>
             <strong id="nextStep">等待扫描</strong>
             <small id="lastScan">尚未读取状态</small>
+            <small id="discoverySummary">等待 GitHub 全局扫描</small>
           </div>
         </section>
 
@@ -55,9 +58,9 @@
             <small>正在分析</small>
           </article>
           <article class="metric metric-sky">
-            <span class="metric-label">APPROVAL</span>
+            <span class="metric-label">GATES</span>
             <strong id="metricApproval">--</strong>
-            <small>等待主控裁决</small>
+            <small>自动门禁状态</small>
           </article>
         </section>
 
@@ -148,7 +151,7 @@
               <button class="filter-tab active" data-filter="all" type="button">全部</button>
               <button class="filter-tab" data-filter="pr" type="button">PR</button>
               <button class="filter-tab" data-filter="issue" type="button">Issue</button>
-              <button class="filter-tab" data-filter="approval" type="button">待裁决</button>
+              <button class="filter-tab" data-filter="approval" type="button">门禁记录</button>
             </div>
             <div id="taskList" class="task-list" aria-live="polite"></div>
           </section>

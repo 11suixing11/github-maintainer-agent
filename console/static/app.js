@@ -146,6 +146,10 @@ function renderMetrics() {
   $("#metricApproval").textContent = metrics.awaiting_approval ?? "0";
   $("#nextStep").textContent = cycle.next_step === "follow_existing_prs_before_new_work" ? "先维护已有 PR" : (cycle.next_step || "等待扫描");
   $("#lastScan").textContent = cycle.generated_at ? `上次扫描 ${shortTime(cycle.generated_at)}` : "尚未读取状态";
+  const discovery = cycle.discovery || {};
+  $("#discoverySummary").textContent = discovery.open_issue_count
+    ? `GitHub 全局 · ${discovery.open_issue_count} issues · ${discovery.repository_count || 0} repositories`
+    : "等待 GitHub 全局扫描";
   $("#queueCount").textContent = `${visibleTasks().length} items`;
   $("#repoCount").textContent = `${snapshot.config?.repositories?.length || 0} repositories`;
   const mode = String(snapshot.config?.mode || "dry-run").toUpperCase();
@@ -155,6 +159,10 @@ function renderMetrics() {
   const scanTimer = snapshot.service?.scan_timer || "unknown";
   const timerLabel = liveTimer !== "inactive" && liveTimer !== "unknown" ? `live timer ${liveTimer}` : `scan timer ${scanTimer}`;
   $("#serviceState").textContent = `${timerLabel} · controller ${liveService}`;
+  const paused = Boolean(snapshot.automation?.paused);
+  $("#automationState").textContent = paused ? "自动维护 已暂停" : `自动维护 ${snapshot.config?.mode === "live" ? "运行中" : "未接入 Live"}`;
+  $("#automationButton").disabled = snapshot.config?.mode !== "live";
+  $("#automationButton").innerHTML = paused ? "▷ <span>继续自动维护</span>" : "Ⅱ <span>暂停自动维护</span>";
 }
 
 function renderHealth() {
@@ -267,11 +275,6 @@ function renderWorkflowControls(run) {
   }
   const controls = [];
   const status = run.status || "unknown";
-  const attached = run.runner === "console";
-  if (!attached && ["running", "paused", "cancelling"].includes(status)) {
-    host.innerHTML = `<span class="workflow-control-note">此 run 由后台服务持有，前端实时展示状态；控制动作需回到对应 worker。</span>`;
-    return;
-  }
   if (status === "running") {
     controls.push(`<button class="button button-quiet" data-workflow-action="pause" type="button">Ⅱ 暂停</button>`);
     controls.push(`<button class="button button-quiet" data-workflow-action="cancel" type="button">■ 取消</button>`);
@@ -280,10 +283,6 @@ function renderWorkflowControls(run) {
     controls.push(`<button class="button button-quiet" data-workflow-action="cancel" type="button">■ 取消</button>`);
   } else if (["blocked", "failed", "cancelled", "interrupted"].includes(status)) {
     controls.push(`<button class="button button-primary" data-workflow-action="retry" type="button">↻ 重试</button>`);
-  }
-  const publish = run.preview?.publish;
-  if (publish?.status === "awaiting_external_gate" && !run.controls?.publish_approved) {
-    controls.push(`<button class="button button-quiet" data-workflow-action="approve_publish" type="button">✓ 确认发布预览</button>`);
   }
   if (run.retry_of) controls.push(`<span class="workflow-control-note">重试自 ${escapeHtml(run.retry_of)}</span>`);
   if (!controls.length) {
@@ -359,7 +358,7 @@ function renderWorkflowArtifacts(run) {
     return;
   }
   host.innerHTML = `<span class="execution-label">ARTIFACTS</span>${artifacts.map((artifact) => {
-    const name = String(artifact.path || "").split("/").pop() || artifact.label || "artifact";
+    const name = artifact.name || String(artifact.path || "").split("/").pop() || artifact.label || "artifact";
     return `<button class="artifact-link" data-artifact-name="${escapeHtml(name)}" type="button"><span>${escapeHtml(artifact.label || name)}</span><small>${escapeHtml(name)}</small></button>`;
   }).join("")}<pre id="workflowArtifactPreview" class="artifact-preview" hidden></pre>`;
   host.querySelectorAll("[data-artifact-name]").forEach((button) => {
@@ -524,6 +523,7 @@ function detailActions(task) {
   if (canStartWorkflow) {
     return `<button class="button button-primary" data-action="workflow" type="button">▷ 启动统一工作流</button>`;
   }
+  if (state.snapshot?.config?.mode === "live" && state.snapshot?.config?.automatic_prs) return "";
   if (task.kind === "issue" && task.eligible && ["candidate", "blocked"].includes(task.stage)) {
     buttons.push(`<button class="button button-quiet" data-action="prepare" type="button">＋ 生成任务清单</button>`);
   }
@@ -564,7 +564,7 @@ function renderDetail() {
   if (task.communication) artifacts.push(`communicate: ${task.communication.status || "unknown"}${task.communication.draft ? ` · ${task.communication.draft}` : ""}`);
   const analysis = artifacts.map((artifact) => `<div class="artifact-row"><i></i><span>${escapeHtml(artifact)}</span></div>`).join("");
   const workflow = workflowForTask(task);
-  const workflowSummary = workflow ? `<div class="detail-section"><div class="detail-section-label">统一工作流</div><div class="artifact-row"><i></i><span>${escapeHtml(workflow.current_stage || "starting")} · ${escapeHtml(workflow.status || "unknown")} · ${escapeHtml(workflow.message || "")}</span></div>${(workflow.blocking_reasons || []).map((reason) => `<div class="artifact-row artifact-blocked"><i></i><span>${escapeHtml(reason)}</span></div>`).join("")}${(workflow.artifacts || []).slice(-8).map((artifact) => `<div class="artifact-row"><i></i><span>${escapeHtml(artifact.label || "artifact")} · ${escapeHtml(artifact.path || "")}</span></div>`).join("")}</div>` : "";
+  const workflowSummary = workflow ? `<div class="detail-section"><div class="detail-section-label">统一工作流</div><div class="artifact-row"><i></i><span>${escapeHtml(workflow.current_stage || "starting")} · ${escapeHtml(workflow.status || "unknown")} · ${escapeHtml(workflow.message || "")}</span></div>${(workflow.blocking_reasons || []).map((reason) => `<div class="artifact-row artifact-blocked"><i></i><span>${escapeHtml(reason)}</span></div>`).join("")}${(workflow.artifacts || []).slice(-8).map((artifact) => `<div class="artifact-row"><i></i><span>${escapeHtml(artifact.label || "artifact")} · ${escapeHtml(artifact.name || "local artifact")}</span></div>`).join("")}</div>` : "";
   const checkSummary = task.check_summary || {};
   const reviewSummary = task.review_summary || {};
   const signals = [];
@@ -590,9 +590,10 @@ function renderDetail() {
 
 function renderAgents() {
   const agents = state.snapshot?.agents || [];
+  const modeLabels = { "read-only": "只读", approval: "自动门禁", "always-on": "常驻", automatic: "自动执行" };
   $("#agentList").innerHTML = agents.map((agent) => `<div class="agent-row">
     <div class="agent-top"><div class="agent-name"><span class="agent-mark">${escapeHtml(agent.label.slice(0, 1))}</span>${escapeHtml(agent.label)}</div><span class="agent-status ${escapeHtml(agent.status)}">${escapeHtml(agent.status)}</span></div>
-    <p class="agent-description">${escapeHtml(agent.description)} · ${escapeHtml(agent.mode)}</p>
+    <p class="agent-description">${escapeHtml(agent.description)} · ${escapeHtml(modeLabels[agent.mode] || agent.mode)}</p>
   </div>`).join("");
 }
 
@@ -663,7 +664,6 @@ async function controlWorkflow(action, workflowId, button) {
     resume: "正在继续工作流",
     cancel: "正在取消工作流",
     retry: "正在重新派发工作流",
-    approve_publish: "正在记录发布预览确认",
   };
   showToast(labelsByAction[action] || "正在处理工作流");
   try {
@@ -676,7 +676,7 @@ async function controlWorkflow(action, workflowId, button) {
     if (!response.ok) throw new Error(payload.error || "工作流操作失败");
     state.snapshot = payload;
     render();
-    showToast(action === "approve_publish" ? "已记录预览确认，dry-run 不会执行外部写入" : "工作流操作已提交");
+    showToast("工作流操作已提交");
   } catch (error) {
     button.disabled = false;
     showToast(error.message, true);
@@ -686,7 +686,7 @@ async function controlWorkflow(action, workflowId, button) {
 async function triggerScan() {
   const button = $("#scanButton");
   button.disabled = true;
-  showToast("正在运行只读扫描");
+  showToast("正在启动自动维护周期");
   try {
     const response = await fetch("/api/scan", { method: "POST" });
     const payload = await response.json();
@@ -700,6 +700,28 @@ async function triggerScan() {
   }
 }
 
+async function controlAutomation() {
+  const paused = Boolean(state.snapshot?.automation?.paused);
+  const button = $("#automationButton");
+  button.disabled = true;
+  showToast(paused ? "正在继续自动维护" : "正在暂停自动维护");
+  try {
+    const response = await fetch("/api/automation/control", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: paused ? "resume" : "pause" }),
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "自动维护控制失败");
+    state.snapshot = payload;
+    render();
+  } catch (error) {
+    showToast(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
 document.querySelectorAll("[data-filter]").forEach((tab) => {
   tab.addEventListener("click", () => {
     state.filter = tab.dataset.filter;
@@ -709,6 +731,7 @@ document.querySelectorAll("[data-filter]").forEach((tab) => {
 });
 $("#refreshButton").addEventListener("click", () => loadState());
 $("#scanButton").addEventListener("click", triggerScan);
+$("#automationButton").addEventListener("click", controlAutomation);
 
 let pollTimer = null;
 function schedulePoll() {

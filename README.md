@@ -7,7 +7,8 @@ paced like a careful maintainer:
 2. Score issues using labels, maintainer activity, discussion context, focus,
    assignment state, and issue age.
 3. Follow existing PRs before starting new work.
-4. Keep at most one active PR per repository and one new PR per cycle.
+4. Apply a global active-PR budget, per-repository limits, daily quotas, and
+   adaptive cooldowns so contribution pace follows repository health.
 5. Prepare an isolated worktree and ask Codex to reproduce, implement, and test
    one focused issue.
 6. Reject dirty worktrees, oversized diffs, missing validation commands, and
@@ -32,7 +33,8 @@ cp config.toml.example config.toml
 $EDITOR config.toml
 ```
 
-`config.toml` is deliberately `dry-run`. The first scan is read-only:
+`config.toml` is deliberately `dry-run`. The first scan is read-only and can
+use GitHub-wide discovery without publishing anything:
 
 ```bash
 python3 maintainer_agent.py --config config.toml --json scan
@@ -70,11 +72,8 @@ Set both `identity.email` and `identity.login` in the live config. The login is
 the GitHub App bot login, normally ending in `[bot]`; it lets the controller
 track both existing human-authored PRs and PRs created by the App.
 
-Only after the doctor reports `Live readiness: READY` may one focused PR be
-executed. The live template sets `automatic_prs = true`,
-`automatic_followups = true`, and `automatic_merges = true`; a timer using that
-configuration handles one existing PR follow-up before considering the single
-planned candidate and then evaluates the strict merge gate:
+Only after the doctor reports `Live readiness: READY` may live writes occur. A
+direct `execute` call is available for an explicit one-off run:
 
 ```bash
 MAINTAINER_LIVE_CONFIRMATION=I_UNDERSTAND_EXTERNAL_PR \
@@ -104,19 +103,22 @@ cp live.env.example live.env
 $EDITOR live.env
 cp config.live.toml.example config.live.toml
 $EDITOR config.live.toml
-set -a
-. ./live.env
-set +a
-python3 live_cycle.py --config config.live.toml
+mkdir -p ~/.config/systemd/user
+cp systemd/github-maintainer-console.service ~/.config/systemd/user/
+cp systemd/github-maintainer-live.service.example ~/.config/systemd/user/github-maintainer-live.service
+cp systemd/github-maintainer-live@.service.example ~/.config/systemd/user/github-maintainer-live@.service
+cp systemd/github-maintainer-live.timer.example ~/.config/systemd/user/github-maintainer-live.timer
+systemctl --user daemon-reload
+systemctl --user enable --now github-maintainer-live.timer
+systemctl --user enable --now github-maintainer-console.service
 ```
 
-The command first runs `doctor`, then runs one scan. In live mode the cycle
-handles one existing PR follow-up before new work, may attempt only the single
-planned candidate because `automatic_prs = true`, and evaluates one merge
-candidate last. The source systemd units are
-`systemd/github-maintainer-live.service.example` and
-`systemd/github-maintainer-live.timer.example`; reviewed copies are installed
-as user units after the manual cycle and fork/upstream permission checks pass.
+The timer first runs `doctor`, then starts one live cycle. Each cycle searches
+GitHub-wide for eligible public Issues, refreshes all open PRs authored by the
+account, handles one existing PR follow-up before new work, applies the durable
+human-paced quota, and evaluates the strict merge gate last. The Console queues
+single-Issue work through `github-maintainer-live@<workflow-id>.service`; it
+does not run a second private worker or bypass the shared lock.
 
 ## Operational boundaries
 
@@ -131,8 +133,8 @@ as user units after the manual cycle and fork/upstream permission checks pass.
   repository must also be owned by the installed App account. External upstream
   PRs therefore stop at `no_merge_candidate` until an upstream maintainer
   merges them.
-- It refuses to start new work when an allowlisted repository already has one
-  open PR from the account.
+- It refuses new work when the global active-PR budget, per-repository budget,
+  daily quota, or negative-health cooldown is exhausted.
 - It fetches the details of existing PRs and classifies failed checks, review
   requests, conflicts, pending checks, and stale maintenance state before
   considering new work.
@@ -164,20 +166,20 @@ account metadata as private by default.
 
 ## Maintainer Console
 
-Start the local control plane:
+Start the local control plane against the live configuration:
 
 ```bash
-python3 console/console_server.py --config config.toml
+python3 console/console_server.py --config config.live.toml
 ```
 
 Open <http://127.0.0.1:8787>. The console reads the latest cycle, shows the PR
-and issue queue, records local approvals, and can dispatch two parallel
-read-only Codex workers: `Scout` maps repository context and `Diagnose` studies
-the likely code path. After an explicit local approval, `Implement` can work in
-an isolated worktree, `Verify` runs the configured checks and reviews the diff,
-and `Communicate` drafts a local PR body. None of these workers can commit,
-push, or contact GitHub. The repository health section exposes the signals that
-must be handled before choosing another issue.
+and issue queue including GitHub-wide candidates, displays repository health,
+and exposes the same multi-agent stages used by the Live worker. Starting an
+Issue queues a durable systemd workflow; `Scout` and `Diagnose` run in
+parallel, `Implement` and `Verify` work in an isolated checkout, and `Writer`
+commits, pushes, creates the PR, and links the source Issue after all gates
+pass. The panel exposes output, evidence, pause/resume/cancel/retry controls,
+and the current worker state.
 
 The `Backend execution` section reads `state/execution.json`, which is written
 by the live controller and manual scan controller with a cross-process lock. It
@@ -185,16 +187,16 @@ shows the current cycle phase, safe command labels, target repository or issue,
 and recent results while a cycle is running. Tokens, private keys, prompts, and
 raw command output are never written to this trace.
 
-The console does not replace the controller's live gates. Its local workers
-remain read-only/approval-scoped; the systemd live controller owns the
-external write path. A browser action never turns dry-run configuration into
-live mode; every push, comment, or merge still requires the short-lived
-GitHub App token and explicit live gate.
+The Console is a control and observation plane, not a credential holder. The
+systemd worker owns the external write path, mints a short-lived App token for
+the process, and enforces the same live preflight and ownership gates for both
+timer cycles and browser-queued workflows. Pointing the Console at
+`config.toml` remains an explicit dry-run choice.
 
 ## Unified multi-agent workflow
 
 The Console's `启动统一工作流` action and the systemd live cycle both call
-`workflow_engine.py`. They share the same durable state machine:
+`workflow_engine.py`. They share the same durable state machine and Writer:
 
 1. Scout and Diagnose inspect the repository in parallel with read-only Codex workers.
 2. Arbiter records an evidence-based go/no-go decision.
@@ -206,17 +208,15 @@ The Console's `启动统一工作流` action and the systemd live cycle both cal
 Each run is recorded in `state/workflows.json` with per-Agent status, safe
 command labels, streamed command/Agent output, artifact paths, stage events,
 structured implementation and verification previews, and blocking reasons.
-Console dry-runs execute the local stages and stop at the external publish
-gate; the live systemd path enables Writer only with `config.live.toml`, a
-fresh App installation token, and the explicit live confirmation.
+The live systemd path enables Writer only with `config.live.toml`, a fresh App
+installation token, and the explicit live confirmation. Writer checkpoints
+commit, push, PR creation, and Issue linking so a worker restart resumes
+idempotently instead of duplicating external writes.
 
-The unified workflow panel is also an operation console. While a Console run
-is active, `暂停`, `继续`, and `取消` act on the same worker thread and child
-process that owns the run. A systemd-owned run remains observable through the
-same durable state and SSE stream but is intentionally read-only in this
-browser process. Stopped runs can be retried; the retry keeps a
-`retry_of` link to the prior evidence. The browser subscribes to
+The unified workflow panel is also an operation console. `暂停`, `继续`, and
+`取消` persist durable controls consumed by the systemd worker; the browser
+does not need to own the worker process. Stopped runs can be retried; the retry
+keeps a `retry_of` link to the prior evidence. The browser subscribes to
 `/api/workflows/<run-id>/events` using SSE and falls back to polling if the
 stream is unavailable. `GET /api/workflows/<run-id>/artifacts/<name>` exposes
-only state-directory artifacts for local preview. `确认发布预览` records an
-acknowledgement in dry-run mode but never enables an external write.
+only sanitized state-directory artifact previews for local observation.

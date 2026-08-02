@@ -100,7 +100,7 @@ h3 { margin-bottom: 4px; font-size: 13px; line-height: 1.35; font-weight: 700; }
 .cycle-summary { width: 210px; padding: 14px 0 2px 18px; border-left: 2px solid var(--coral); flex: 0 0 auto; }
 .summary-label { display: block; color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; }
 .cycle-summary strong { display: block; margin: 8px 0 5px; color: var(--coral); font-size: 15px; line-height: 1.35; }
-.cycle-summary small { color: var(--muted); font-size: 11px; }
+.cycle-summary small { display: block; color: var(--muted); font-size: 11px; line-height: 1.45; }
 
 .metric-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; padding: 20px 0; }
 .metric { min-height: 106px; padding: 16px 18px; border: 1px solid var(--line); border-top: 2px solid var(--mint); background: var(--panel); box-shadow: var(--shadow); }

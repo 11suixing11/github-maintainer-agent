@@ -17,10 +17,11 @@ import shlex
 import subprocess
 import sys
 import textwrap
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
+from urllib.parse import urlparse
 
 try:
     import tomllib
@@ -101,6 +102,23 @@ def repository_name(value: Any) -> str:
     return ""
 
 
+def repository_from_url(value: Any) -> str:
+    """Extract only an owner/repository pair from a GitHub URL."""
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    parsed = urlparse(text)
+    if parsed.netloc.lower() not in {"github.com", "www.github.com"}:
+        return ""
+    parts = [part for part in parsed.path.split("/") if part]
+    if len(parts) < 2:
+        return ""
+    owner, name = parts[0], parts[1].removesuffix(".git")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", owner) or not re.fullmatch(r"[A-Za-z0-9_.-]+", name):
+        return ""
+    return f"{owner}/{name}"
+
+
 @dataclass(frozen=True)
 class Policy:
     max_active_prs: int = 3
@@ -113,6 +131,11 @@ class Policy:
     min_candidate_score: int = 45
     max_changed_files: int = 12
     max_diff_lines: int = 800
+    daily_pr_limit: int = 1
+    healthy_streak_to_expand: int = 3
+    healthy_max_active_prs: int = 5
+    healthy_max_new_prs_per_cycle: int = 2
+    negative_cooldown_hours: int = 24
 
 
 @dataclass(frozen=True)
@@ -147,6 +170,15 @@ class Config:
     automatic_prs: bool = False
     automatic_followups: bool = False
     automatic_merges: bool = False
+    discovery_scope: str = "github"
+    global_focus: tuple[str, ...] = (
+        "bug",
+        "testing",
+        "ci",
+        "accessibility",
+        "documentation",
+        "performance",
+    )
 
 
 @dataclass(frozen=True)
@@ -206,6 +238,14 @@ def load_config(path: Path) -> Config:
         automatic_prs=bool(agent.get("automatic_prs", False)),
         automatic_followups=bool(agent.get("automatic_followups", False)),
         automatic_merges=bool(agent.get("automatic_merges", False)),
+        discovery_scope=str(agent.get("discovery_scope", "github")),
+        global_focus=tuple(
+            str(item).lower()
+            for item in agent.get(
+                "global_focus",
+                ("bug", "testing", "ci", "accessibility", "documentation", "performance"),
+            )
+        ),
     )
 
 
@@ -406,7 +446,7 @@ def build_issue_prompt(repository: Repository, issue: dict[str, Any], policy: Po
         You are the implementation worker for a paced open-source maintenance agent.
 
         Repository: {repository.name}
-        Local checkout: {repository.path}
+        Local checkout: isolated worktree (controller-managed)
         Base branch: {repository.base_branch}
         Issue: #{issue.get('number')} {title}
 
@@ -448,7 +488,7 @@ def build_pull_request_followup_prompt(repository: Repository, pr: dict[str, Any
         You are the follow-up implementation worker for a paced open-source maintenance agent.
 
         Repository: {repository.name}
-        Local checkout: {repository.path}
+        Local checkout: isolated worktree (controller-managed)
         Pull request: #{number}
         Base branch: {base_branch}
         Head branch: {head_branch}
@@ -499,7 +539,10 @@ def default_state() -> dict[str, Any]:
         "schema_version": 1,
         "last_cycle": None,
         "last_new_pr_at": {},
+        "new_pr_at": [],
         "last_followup_at": {},
+        "pacing": {"healthy_streak": 0, "last_signal": "unknown"},
+        "automation": {"paused": False, "last_action": None},
         "history": [],
     }
 
@@ -604,6 +647,81 @@ def select_push_remote(repository: Repository, owner: str) -> str:
     )
 
 
+def repository_for_name(config: Config, name: str) -> Repository:
+    """Return a configured checkout or a bounded workspace-backed GitHub target."""
+    for repository in config.repositories:
+        if repository.enabled and repository.name == name:
+            return repository
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", name):
+        raise MaintainerError(f"GitHub repository name is malformed: {name}")
+    return Repository(
+        name=name,
+        path=config.workspace_root / "github" / slugify(name),
+        focus=config.global_focus,
+        base_branch="main",
+        validation_commands=("git diff --check",),
+        enabled=True,
+    )
+
+
+def infer_validation_commands(repository_path: Path) -> tuple[str, ...]:
+    """Infer only deterministic, repository-local checks for a discovered checkout."""
+    commands: list[str] = ["git diff --check"]
+    package_path = repository_path / "package.json"
+    if package_path.is_file():
+        try:
+            package = json.loads(package_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            package = {}
+        scripts = package.get("scripts") if isinstance(package, dict) else {}
+        if isinstance(scripts, dict):
+            for script in ("test", "check", "lint", "typecheck", "build"):
+                if script in scripts:
+                    commands.append(f"npm run {script}")
+                    if len(commands) >= 3:
+                        break
+    elif (repository_path / "pyproject.toml").is_file() or (repository_path / "pytest.ini").is_file() or (repository_path / "tests").is_dir():
+        commands.append("pytest -q")
+    elif (repository_path / "Cargo.toml").is_file():
+        commands.append("cargo test")
+    elif (repository_path / "go.mod").is_file():
+        commands.append("go test ./...")
+    return tuple(dict.fromkeys(commands))
+
+
+def ensure_discovered_repository(config: Config, client: GitHubClient, repository: Repository) -> Repository:
+    """Materialize a public search result only after the candidate passes policy."""
+    metadata = client.repository_metadata(repository.name)
+    if bool(metadata.get("archived")) or str(metadata.get("visibility") or "").lower() not in {"public", ""}:
+        raise MaintainerError("Discovered repository is archived or not public")
+    base_branch = str(metadata.get("default_branch") or repository.base_branch)
+    path = repository.path.expanduser().resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        run_command(["gh", "repo", "clone", repository.name, str(path)])
+    if not path.is_dir() or not (path / ".git").exists():
+        raise MaintainerError("Discovered repository checkout could not be prepared")
+    if run_command(["git", "status", "--porcelain"], cwd=path).strip():
+        raise MaintainerError("Discovered repository checkout is dirty")
+    remotes = git_remote_configs(path)
+    base_owner, base_name = repository.name.split("/", 1)
+    if not any(github_remote_owner(item.get("fetch", "")) == base_owner for item in remotes.values()):
+        raise MaintainerError("Discovered repository has no upstream GitHub remote")
+    fork_name = f"{config.owner}/{base_name}"
+    if not any(github_remote_owner(item.get("push", "")) == config.owner for item in remotes.values()):
+        fork = github_repository_access(fork_name)
+        permissions = fork.get("permissions") or {}
+        if not permissions.get("push"):
+            raise MaintainerError("No writable personal fork is available for the discovered repository")
+        run_command(["git", "remote", "add", "fork", f"https://github.com/{fork_name}.git"], cwd=path)
+    return replace(
+        repository,
+        path=path,
+        base_branch=base_branch,
+        validation_commands=infer_validation_commands(path),
+    )
+
+
 class GitHubClient:
     def __init__(self, runner: Callable[..., str] = run_command):
         self.runner = runner
@@ -658,6 +776,53 @@ class GitHubClient:
             ]
         )
         return value if isinstance(value, list) else []
+
+    def search_open_issues(self, limit: int = 100) -> list[dict[str, Any]]:
+        """Search public GitHub issues without trusting repository-local allowlists."""
+        query = (
+            "is:issue is:open is:public "
+            "-label:security -label:invalid -label:duplicate -label:wontfix -label:question"
+        )
+        value = self.json(
+            [
+                "gh",
+                "api",
+                f"search/issues?q={query.replace(' ', '+')}&sort=updated&order=desc&per_page={min(max(limit, 1), 100)}",
+            ]
+        )
+        raw_items = value.get("items") if isinstance(value, dict) else []
+        issues: list[dict[str, Any]] = []
+        for item in raw_items or []:
+            if not isinstance(item, dict) or item.get("pull_request"):
+                continue
+            repository = repository_name(item.get("repository")) or repository_from_url(item.get("repository_url"))
+            if not repository:
+                repository = repository_from_url(item.get("html_url"))
+            if not repository:
+                continue
+            issues.append(
+                {
+                    **item,
+                    "repository": repository,
+                    "created_at": item.get("created_at") or item.get("createdAt"),
+                    "updated_at": item.get("updated_at") or item.get("updatedAt"),
+                    "html_url": item.get("html_url") or item.get("url"),
+                    "comments": item.get("comments") or 0,
+                }
+            )
+        return issues
+
+    def repository_metadata(self, repository: str) -> dict[str, Any]:
+        value = self.json(
+            [
+                "gh",
+                "api",
+                f"repos/{repository}",
+                "--jq",
+                "{full_name: .full_name, visibility: .visibility, archived: .archived, default_branch: .default_branch}",
+            ]
+        )
+        return value if isinstance(value, dict) else {}
 
     def pull_request(self, repository: str, number: int) -> dict[str, Any]:
         value = self.json(
@@ -768,6 +933,31 @@ class GitHubClient:
                 str(body_file),
             ]
         ).strip()
+
+    def pull_request_for_head(self, repository: str, head: str) -> dict[str, Any] | None:
+        value = self.json(
+            [
+                "gh",
+                "pr",
+                "list",
+                "--repo",
+                repository,
+                "--head",
+                head,
+                "--state",
+                "all",
+                "--limit",
+                "10",
+                "--json",
+                "number,title,state,url,isDraft,headRefName,headRefOid,author",
+            ]
+        )
+        if not isinstance(value, list):
+            return None
+        for item in value:
+            if isinstance(item, dict) and str(item.get("state") or "").upper() == "OPEN":
+                return item
+        return None
 
 
 def _author_login(pr: dict[str, Any]) -> str:
@@ -968,15 +1158,73 @@ def summarize_maintenance(
     }
 
 
+def pacing_limits(config: Config, state: dict[str, Any], now: datetime | None = None) -> dict[str, Any]:
+    """Compute human-paced capacity from durable health history."""
+    now = now or utc_now()
+    pacing = state.get("pacing") if isinstance(state.get("pacing"), dict) else {}
+    healthy_streak = int(pacing.get("healthy_streak") or 0)
+    expanded = healthy_streak >= config.policy.healthy_streak_to_expand
+    max_active = config.policy.healthy_max_active_prs if expanded else config.policy.max_active_prs
+    max_new_cycle = config.policy.healthy_max_new_prs_per_cycle if expanded else config.policy.max_new_prs_per_cycle
+    cooldown_until = parse_time(pacing.get("cooldown_until"))
+    cooldown_active = bool(cooldown_until and cooldown_until > now)
+    opened_today = 0
+    for value in (state.get("new_pr_at") or []):
+        timestamp = parse_time(value)
+        if timestamp and now - timestamp < timedelta(hours=24):
+            opened_today += 1
+    daily_remaining = max(0, config.policy.daily_pr_limit - opened_today)
+    return {
+        "mode": "cooldown" if cooldown_active else "expanded" if expanded else "normal",
+        "healthy_streak": healthy_streak,
+        "max_active_prs": max_active,
+        "max_new_prs_per_cycle": 0 if cooldown_active else min(max_new_cycle, daily_remaining),
+        "daily_pr_limit": config.policy.daily_pr_limit,
+        "opened_today": opened_today,
+        "daily_remaining": daily_remaining,
+    }
+
+
+def update_pacing_state(state: dict[str, Any], report: dict[str, Any], config: Config) -> None:
+    """Advance or cool the durable pacing state after a completed cycle."""
+    maintenance = report.get("maintenance_summary") or {}
+    statuses = {
+        str((report.get(key) or {}).get("status") or "")
+        for key in ("automatic_followup", "automatic_execution", "automatic_merge")
+    }
+    healthy = (
+        maintenance.get("health") == "steady"
+        and not maintenance.get("failed_checks")
+        and not maintenance.get("changes_requested")
+        and not maintenance.get("conflicts")
+        and not {"failed", "blocked"} & statuses
+    )
+    pacing = dict(state.get("pacing") or {})
+    streak = int(pacing.get("healthy_streak") or 0)
+    pacing["healthy_streak"] = streak + 1 if healthy else 0
+    pacing["last_signal"] = "healthy" if healthy else "negative"
+    if healthy:
+        pacing.pop("cooldown_until", None)
+    else:
+        pacing["cooldown_until"] = (utc_now() + timedelta(hours=config.policy.negative_cooldown_hours)).isoformat()
+    pacing["updated_at"] = utc_now().isoformat()
+    state["pacing"] = pacing
+
+
 def plan_cycle(
     config: Config,
     open_prs: list[dict[str, Any]],
     issues_by_repository: dict[str, list[dict[str, Any]]],
     state: dict[str, Any],
     now: datetime | None = None,
+    repository_catalog: dict[str, Repository] | None = None,
 ) -> dict[str, Any]:
     now = now or utc_now()
-    configured = {repository.name: repository for repository in config.repositories if repository.enabled}
+    configured = {
+        repository.name: repository for repository in config.repositories if repository.enabled
+    }
+    if repository_catalog:
+        configured.update(repository_catalog)
     tracked_open_prs = [
         pr
         for pr in open_prs
@@ -1013,10 +1261,14 @@ def plan_cycle(
     planned: list[CandidateDecision] = []
     blocked: list[dict[str, Any]] = []
     last_new = state.get("last_new_pr_at") or {}
+    limits = pacing_limits(config, state, now)
     for decision in decisions:
         if not decision.eligible:
             continue
-        if active_count + len(planned) >= config.policy.max_active_prs:
+        if limits["max_new_prs_per_cycle"] <= 0:
+            blocked.append({"repository": decision.repository, "number": decision.number, "reason": "daily human-paced PR limit is exhausted"})
+            continue
+        if active_count + len(planned) >= limits["max_active_prs"]:
             blocked.append({"repository": decision.repository, "number": decision.number, "reason": "global active PR limit"})
             continue
         if per_repo.get(decision.repository, 0) + sum(item.repository == decision.repository for item in planned) >= config.policy.max_active_prs_per_repository:
@@ -1027,7 +1279,7 @@ def plan_cycle(
             blocked.append({"repository": decision.repository, "number": decision.number, "reason": "repository cooldown is active"})
             continue
         planned.append(decision)
-        if len(planned) >= config.policy.max_new_prs_per_cycle:
+        if len(planned) >= limits["max_new_prs_per_cycle"]:
             break
 
     return {
@@ -1037,6 +1289,7 @@ def plan_cycle(
         "candidate_decisions": [asdict(decision) for decision in decisions],
         "planned_new_prs": [asdict(decision) for decision in planned],
         "blocked_candidates": blocked,
+        "pacing": limits,
         "next_step": "follow_existing_prs_before_new_work" if followups else ("prepare_one_candidate" if planned else "wait_for_a_better_candidate"),
     }
 
@@ -1277,7 +1530,7 @@ def write_task_manifest(config: Config, repository: Repository, issue: dict[str,
         "schema_version": 1,
         "created_at": utc_now().isoformat(),
         "repository": repository.name,
-        "local_path": str(repository.path),
+        "checkout": slugify(repository.name),
         "issue": {
             "number": number,
             "title": str(issue.get("title") or ""),
@@ -1304,7 +1557,7 @@ def write_followup_manifest(config: Config, repository: Repository, pr: dict[str
         "schema_version": 1,
         "created_at": utc_now().isoformat(),
         "repository": repository.name,
-        "local_path": str(repository.path),
+        "checkout": slugify(repository.name),
         "pull_request": {
             "number": number,
             "title": str(pr.get("title") or ""),
@@ -1431,7 +1684,21 @@ def execute_candidate(
     # through the shared multi-agent state machine used by the Console.
     from workflow_engine import WorkflowEngine
 
-    return WorkflowEngine(config, client=client, trace=trace, write_mode="automatic").run_issue(repository, issue, preflight=preflight)
+    from workflow_engine import WorkflowControl
+
+    return WorkflowEngine(
+        config,
+        client=client,
+        trace=trace,
+        write_mode="automatic",
+        control=WorkflowControl(),
+        runner_name="live-worker",
+    ).run_issue(
+        repository,
+        issue,
+        preflight=preflight,
+        run_id=os.environ.get("MAINTAINER_WORKFLOW_ID") or None,
+    )
 
     # Legacy implementation retained below for one release so old manifests
     # and downstream imports do not break while the shared engine settles.
@@ -1653,7 +1920,21 @@ def execute_pull_request_followup(
     """Address one concrete PR blocker in an isolated worktree."""
     from workflow_engine import WorkflowEngine
 
-    return WorkflowEngine(config, client=client, trace=trace, write_mode="automatic").run_followup(repository, pr, preflight=preflight)
+    from workflow_engine import WorkflowControl
+
+    return WorkflowEngine(
+        config,
+        client=client,
+        trace=trace,
+        write_mode="automatic",
+        control=WorkflowControl(),
+        runner_name="live-worker",
+    ).run_followup(
+        repository,
+        pr,
+        preflight=preflight,
+        run_id=os.environ.get("MAINTAINER_WORKFLOW_ID") or None,
+    )
 
     # Legacy implementation retained below for compatibility with old task
     # manifests; the automatic path above is the active implementation.
@@ -1963,9 +2244,8 @@ def automatic_followup(
         return {"status": "disabled"}
     if config.mode != "live":
         return {"status": "blocked", "reason": "automatic_followups requires agent.mode = 'live'"}
-
     preflight = live_preflight(config)
-    report["_live_preflight"] = preflight
+
     tracked = [
         pr
         for pr in report.get("tracked_open_prs") or []
@@ -2005,6 +2285,33 @@ def automatic_followup(
         }
     pr = ready_candidates[0]
     repository_name_value = repository_name(pr.get("repository"))
+    try:
+        repository = repository_for_name(config, repository_name_value)
+        runtime_config = config
+        if not any(item.enabled and item.name == repository.name for item in config.repositories):
+            preflight = live_preflight(config)
+            if not preflight["live"]["ready"]:
+                return {
+                    "status": "blocked",
+                    "repository": repository_name_value,
+                    "pr": int(pr.get("number") or 0),
+                    "action": pr.get("action"),
+                    "actionable_count": len(tracked),
+                    "blocking_reasons": preflight["live"]["blocking_reasons"],
+                }
+            repository = ensure_discovered_repository(config, client, repository)
+            runtime_config = replace(config, repositories=tuple(config.repositories) + (repository,))
+        preflight = live_preflight(runtime_config)
+    except MaintainerError as exc:
+        return {
+            "status": "blocked",
+            "repository": repository_name_value,
+            "pr": int(pr.get("number") or 0),
+            "action": pr.get("action"),
+            "actionable_count": len(tracked),
+            "blocking_reasons": [str(exc)],
+        }
+    report["_live_preflight"] = preflight
     if not preflight["live"]["ready"]:
         return {
             "status": "blocked",
@@ -2014,19 +2321,8 @@ def automatic_followup(
             "actionable_count": len(tracked),
             "blocking_reasons": preflight["live"]["blocking_reasons"],
         }
-    repository = next(
-        (item for item in config.repositories if item.enabled and item.name == repository_name_value),
-        None,
-    )
-    if repository is None:
-        return {
-            "status": "blocked",
-            "repository": repository_name_value,
-            "pr": int(pr.get("number") or 0),
-            "blocking_reasons": ["tracked PR repository is not in the enabled allowlist"],
-        }
     try:
-        workflow_result = execute_pull_request_followup(config, client, repository, pr, trace, preflight)
+        workflow_result = execute_pull_request_followup(runtime_config, client, repository, pr, trace, preflight)
     except MaintainerError as exc:
         key = f"{repository_name_value}#{int(pr.get('number') or 0)}"
         failure_state = load_state(config.state_path / "state.json")
@@ -2061,11 +2357,7 @@ def automatic_followup(
         "repository": repository_name_value,
         "pr": int(pr.get("number") or 0),
         "action": pr.get("action"),
-        "manifest": str(
-            config.state_path
-            / "tasks"
-            / f"{slugify(repository_name_value)}-pr-{int(pr.get('number') or 0)}-followup.json"
-        ),
+        "manifest": f"{slugify(repository_name_value)}-pr-{int(pr.get('number') or 0)}-followup.json",
     }
 
 
@@ -2170,8 +2462,43 @@ def automatic_execution(
         preflight = live_preflight(config)
     planned = report.get("planned_new_prs") or []
     if not planned:
-        return {"status": "no_candidate", "live_ready": preflight["live"]["ready"]}
+        return {"status": "no_candidate", "live_ready": bool(preflight.get("live", {}).get("ready", False))}
     candidate = planned[0]
+    repository_name_value = str(candidate.get("repository") or "")
+    try:
+        repository = repository_for_name(config, repository_name_value)
+    except MaintainerError as exc:
+        return {
+            "status": "blocked",
+            "repository": repository_name_value,
+            "issue": candidate["number"],
+            "blocking_reasons": [str(exc)],
+        }
+
+    runtime_config = config
+    if not any(item.enabled and item.name == repository.name for item in config.repositories):
+        try:
+            if not bool((preflight.get("live") or {}).get("ready")):
+                return {
+                    "status": "blocked",
+                    "repository": repository.name,
+                    "issue": candidate["number"],
+                    "blocking_reasons": (preflight.get("live") or {}).get("blocking_reasons") or ["live preflight is not ready"],
+                }
+            repository = ensure_discovered_repository(config, client, repository)
+            runtime_config = replace(config, repositories=tuple(config.repositories) + (repository,))
+            preflight = live_preflight(runtime_config)
+        except MaintainerError as exc:
+            return {
+                "status": "blocked",
+                "repository": repository.name,
+                "issue": candidate["number"],
+                "blocking_reasons": [str(exc)],
+            }
+    else:
+        preflight = report.get("_live_preflight")
+        if not isinstance(preflight, dict):
+            preflight = live_preflight(runtime_config)
     if not preflight["live"]["ready"]:
         return {
             "status": "blocked",
@@ -2180,17 +2507,6 @@ def automatic_execution(
             "blocking_reasons": preflight["live"]["blocking_reasons"],
         }
 
-    repository = next(
-        (item for item in config.repositories if item.enabled and item.name == candidate["repository"]),
-        None,
-    )
-    if repository is None:
-        return {
-            "status": "blocked",
-            "repository": candidate["repository"],
-            "issue": candidate["number"],
-            "blocking_reasons": ["planned repository is not in the enabled allowlist"],
-        }
     issue = next(
         (
             item
@@ -2207,7 +2523,7 @@ def automatic_execution(
             "blocking_reasons": ["candidate issue changed or disappeared after planning"],
         }
     try:
-        manifest = execute_candidate(config, client, repository, issue, trace, preflight)
+        manifest = execute_candidate(runtime_config, client, repository, issue, trace, preflight)
     except MaintainerError as exc:
         return {
             "status": "failed",
@@ -2238,11 +2554,17 @@ def run_cycle(config: Config, client: GitHubClient, trace: ExecutionTrace | None
         )
     state = load_state(config.state_path / "state.json")
     open_prs = client.open_prs(config.owner, config.identity.login)
-    configured_names = {repository.name for repository in config.repositories if repository.enabled}
+    repository_catalog = {
+        repository.name: repository for repository in config.repositories if repository.enabled
+    }
+    for item in open_prs:
+        name = repository_name(item.get("repository"))
+        if name:
+            repository_catalog.setdefault(name, repository_for_name(config, name))
     detailed_open_prs: list[dict[str, Any]] = []
     for pr in open_prs:
         repo_name = repository_name(pr.get("repository"))
-        if repo_name not in configured_names:
+        if repo_name not in repository_catalog:
             continue
         detail = dict(pr)
         try:
@@ -2257,14 +2579,24 @@ def run_cycle(config: Config, client: GitHubClient, trace: ExecutionTrace | None
             message=f"Loaded {len(detailed_open_prs)} tracked open pull request(s)",
             details={"open_pr_count": len(detailed_open_prs)},
         )
-    issues_by_repository = {
-        repository.name: [
-            {**issue, "repository": repository.name}
-            for issue in client.open_issues(repository.name)
-        ]
-        for repository in config.repositories
-        if repository.enabled
-    }
+    if config.discovery_scope.lower() == "github":
+        discovered = client.search_open_issues()
+        issues_by_repository: dict[str, list[dict[str, Any]]] = {}
+        for issue in discovered:
+            name = repository_name(issue.get("repository"))
+            if not name:
+                continue
+            repository_catalog.setdefault(name, repository_for_name(config, name))
+            issues_by_repository.setdefault(name, []).append({**issue, "repository": name})
+    else:
+        issues_by_repository = {
+            repository.name: [
+                {**issue, "repository": repository.name}
+                for issue in client.open_issues(repository.name)
+            ]
+            for repository in config.repositories
+            if repository.enabled
+        }
     if trace:
         trace.event(
             "discovery",
@@ -2273,10 +2605,23 @@ def run_cycle(config: Config, client: GitHubClient, trace: ExecutionTrace | None
             details={
                 "open_issue_count": sum(len(items) for items in issues_by_repository.values()),
                 "repository_count": len(issues_by_repository),
+                "discovery_scope": config.discovery_scope,
             },
         )
         trace.event("planning", message="Scoring candidates and choosing the next maintenance action")
-    report = plan_cycle(config, detailed_open_prs, issues_by_repository, state)
+    report = plan_cycle(
+        config,
+        detailed_open_prs,
+        issues_by_repository,
+        state,
+        repository_catalog=repository_catalog,
+    )
+    report["discovery"] = {
+        "scope": config.discovery_scope,
+        "open_issue_count": sum(len(items) for items in issues_by_repository.values()),
+        "repository_count": len(issues_by_repository),
+        "tracked_open_pr_count": len(detailed_open_prs),
+    }
     if trace:
         trace.event(
             "planning",
@@ -2357,6 +2702,7 @@ def run_cycle(config: Config, client: GitHubClient, trace: ExecutionTrace | None
     report.pop("_live_preflight", None)
     final_state = load_state(config.state_path / "state.json")
     final_state["last_cycle"] = report
+    update_pacing_state(final_state, report, config)
     final_state["history"] = (final_state.get("history") or [])[-49:] + [
         {
             "generated_at": report["generated_at"],
@@ -2434,7 +2780,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 raise MaintainerError("execute requires --repository and --issue")
             repository = next((item for item in config.repositories if item.name == args.repository), None)
             if repository is None:
-                raise MaintainerError(f"Repository is not in the allowlist: {args.repository}")
+                require_live(config)
+                repository = ensure_discovered_repository(config, client, repository_for_name(config, args.repository))
+                config = replace(config, repositories=tuple(config.repositories) + (repository,))
             issue = next(item for item in client.open_issues(repository.name) if int(item.get("number", 0)) == args.issue)
             issue = {**issue, "repository": repository.name}
             decision = score_issue(issue, repository.focus, config.policy)

@@ -12,6 +12,7 @@ import argparse
 import fcntl
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -42,6 +43,7 @@ from maintainer_agent import (  # noqa: E402
     changed_paths,
     diff_line_count,
     load_config,
+    repository_for_name,
     select_base_remote,
     slugify,
 )
@@ -76,6 +78,43 @@ def default_console() -> dict[str, Any]:
         "events": [],
         "scan": {"status": "unknown", "last_started_at": None, "last_finished_at": None},
     }
+
+
+PUBLIC_PATH_KEYS = {
+    "path",
+    "worktree",
+    "manifest",
+    "artifact",
+    "draft",
+    "validation_artifact",
+    "review_artifact",
+    "diff_artifact",
+    "local_path",
+    "root",
+}
+
+
+def public_value(value: Any, key: str | None = None) -> Any:
+    """Remove host paths and credential-shaped text at the API boundary."""
+    if isinstance(value, dict):
+        result: dict[str, Any] = {}
+        for raw_key, raw_value in value.items():
+            name = str(raw_key)
+            if name in {"config_path", "state_path", "workspace_root"}:
+                continue
+            if name in PUBLIC_PATH_KEYS:
+                if name in {"path", "artifact", "draft", "manifest", "validation_artifact", "review_artifact", "diff_artifact", "worktree", "local_path"}:
+                    result["name" if name in {"path", "artifact", "draft"} else name] = Path(str(raw_value)).name or "local artifact"
+                continue
+            result[name] = public_value(raw_value, name)
+        return result
+    if isinstance(value, list):
+        return [public_value(item, key) for item in value]
+    if isinstance(value, str):
+        scrubbed = re.sub(r"(?<![A-Za-z0-9])/(?:home|tmp|var|run|mnt)/[^\s`]+", "[local]", value)
+        scrubbed = re.sub(r"(?i)(gh[pousr]_|github_pat_|moltbook_)[A-Za-z0-9_-]+", "[redacted]", scrubbed)
+        return scrubbed
+    return value
 
 
 class StateStore:
@@ -246,26 +285,37 @@ class MaintainerConsole:
         last_cycle = state.get("last_cycle") or {}
         console = console_data(state)
         tasks = build_tasks(state)
-        workflows = list(self.workflow_store.snapshot().get("runs") or [])
+        all_workflows = list(self.workflow_store.snapshot().get("runs") or [])
+        legacy_workflow_ids = {
+            str(run.get("id"))
+            for run in all_workflows
+            if isinstance(run, dict) and run.get("runner") == "console"
+        }
+        workflows = [run for run in all_workflows if run.get("id") not in legacy_workflow_ids]
+        if self.config.mode == "live" and self.config.automatic_prs and legacy_workflow_ids:
+            tasks = [task for task in tasks if task.get("workflow_id") not in legacy_workflow_ids]
         maintenance = dict(last_cycle.get("maintenance_summary") or {})
         observations = list(last_cycle.get("repository_observations") or [])
         eligible = [task for task in tasks if task.get("kind") == "issue" and task.get("eligible")]
         prs = [task for task in tasks if task.get("kind") == "pr"]
         running_runs = [run for run in console.get("agent_runs") or [] if run.get("status") == "running"]
         running_workflows = [run for run in workflows if run.get("status") in {"running", "paused", "cancelling"}]
-        return {
+        automation = dict(state.get("automation") or {})
+        snapshot = {
             "config": {
-                "path": str(self.config_path),
                 "mode": self.config.mode,
                 "automatic_prs": self.config.automatic_prs,
                 "automatic_followups": self.config.automatic_followups,
                 "automatic_merges": self.config.automatic_merges,
                 "owner": self.config.owner,
                 "model": self.config.model,
+                "discovery_scope": self.config.discovery_scope,
                 "policy": {
                     "max_active_prs": self.config.policy.max_active_prs,
                     "max_active_prs_per_repository": self.config.policy.max_active_prs_per_repository,
                     "max_new_prs_per_cycle": self.config.policy.max_new_prs_per_cycle,
+                    "daily_pr_limit": self.config.policy.daily_pr_limit,
+                    "healthy_streak_to_expand": self.config.policy.healthy_streak_to_expand,
                     "cooldown_hours": self.config.policy.cooldown_hours,
                     "followup_cooldown_hours": self.config.policy.followup_cooldown_hours,
                 },
@@ -283,6 +333,7 @@ class MaintainerConsole:
                 "active_pr_count": int(last_cycle.get("active_pr_count") or 0),
                 "eligible_candidate_count": len(eligible),
                 "blocked_candidate_count": len(last_cycle.get("blocked_candidates") or []),
+                "discovery": last_cycle.get("discovery") or {},
                 "planned_new_prs": last_cycle.get("planned_new_prs") or [],
                 "maintenance_health": maintenance.get("health", "unknown"),
                 "automatic_followup": (last_cycle.get("automatic_followup") or {}).get("status"),
@@ -290,6 +341,11 @@ class MaintainerConsole:
                 "automatic_merge": (last_cycle.get("automatic_merge") or {}).get("status"),
             },
             "scan": console.get("scan") or {},
+            "automation": {
+                "paused": bool(automation.get("paused")),
+                "last_action": automation.get("last_action"),
+                "updated_at": automation.get("updated_at"),
+            },
             "maintenance": maintenance,
             "repository_observations": observations,
             "metrics": {
@@ -317,6 +373,7 @@ class MaintainerConsole:
             "execution": self.execution_trace.snapshot(),
             "workflows": workflows[-30:][::-1],
         }
+        return public_value(snapshot)
 
     def agent_roster(self, console: dict[str, Any]) -> list[dict[str, Any]]:
         roles = [
@@ -330,6 +387,8 @@ class MaintainerConsole:
         ]
         runs = list(console.get("agent_runs") or [])
         workflow_runs = list(self.workflow_store.snapshot().get("runs") or [])
+        if self.config.mode == "live" and self.config.automatic_prs:
+            workflow_runs = [run for run in workflow_runs if run.get("runner") != "console"]
         roster = []
         for role_id, label, description, mode in roles:
             role_runs = [run for run in runs if run.get("role") == role_id]
@@ -369,9 +428,7 @@ class MaintainerConsole:
 
     def _repository_for_task(self, task: dict[str, Any]):
         repository = next((item for item in self.config.repositories if item.name == task.get("repository")), None)
-        if repository is None:
-            raise MaintainerError("Repository is not in the allowlist")
-        return repository
+        return repository or repository_for_name(self.config, str(task.get("repository") or ""))
 
     def _manifest_path(self, task: dict[str, Any]) -> Path:
         value = task.get("manifest")
@@ -1091,33 +1148,37 @@ uncertainties. Clearly separate observed facts from hypotheses.
         issue: dict[str, Any],
         retry_of: str | None = None,
     ) -> str:
-        trace = ExecutionTrace(self.config.state_path)
-        workflow_id = trace.start(
-            kind="workflow",
-            trigger="local Console",
-            message=f"Unified workflow started for {repository.name}#{int(task.get('number') or 0)}",
-        )
-        control = WorkflowControl()
+        if self.config.mode != "live" or not self.config.automatic_prs:
+            raise MaintainerError("The Console requires the live automatic configuration to start a workflow")
+        workflow_id = f"workflow-{uuid.uuid4().hex[:12]}"
         engine = WorkflowEngine(
             self.config,
             client=GitHubClient(),
-            trace=trace,
             store=self.workflow_store,
-            write_mode="never",
-            finish_trace=True,
-            control=control,
-            runner_name="console",
+            write_mode="automatic",
+            runner_name="systemd-live",
         )
         engine.create_run("issue_to_pr", repository, {**issue, "kind": "issue"}, run_id=workflow_id)
         if retry_of:
             self.workflow_store.update(workflow_id, lambda run: run.update({"retry_of": retry_of}))
-        self.workflow_sessions[workflow_id] = {
-            "control": control,
-            "engine": engine,
-            "identifier": identifier,
-            "repository": repository.name,
-            "number": int(task.get("number") or 0),
-        }
+        request_path = self.config.state_path / "requests" / f"{workflow_id}.json"
+        request_path.parent.mkdir(parents=True, exist_ok=True)
+        request_path.write_text(
+            json.dumps(
+                {
+                    "workflow_id": workflow_id,
+                    "repository": repository.name,
+                    "issue": int(task.get("number") or 0),
+                    "title": str(task.get("title") or ""),
+                    "created_at": now_iso(),
+                    "status": "queued",
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
 
         def mutate(current: dict[str, Any]) -> None:
             console = console_data(current)
@@ -1138,17 +1199,59 @@ uncertainties. Clearly separate observed facts from hypotheses.
             self._save_console(current, console)
 
         self.store.update(mutate)
-        self.executor.submit(self._run_workflow, identifier, issue, repository, engine, workflow_id)
+        try:
+            started = subprocess.run(
+                ["systemctl", "--user", "start", f"github-maintainer-live@{workflow_id}.service"],
+                env=self._scrubbed_environment(),
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            started = None
+            start_error = str(exc)
+        else:
+            start_error = (started.stderr or "").strip()[-600:] if started.returncode else ""
+        if started is None or started.returncode != 0:
+            reason = "Live worker could not be started" + (f": {start_error}" if start_error else "")
+            self.workflow_store.update(
+                workflow_id,
+                lambda run: run.update({"status": "blocked", "current_stage": "blocked", "message": reason, "blocking_reasons": [reason]}),
+            )
+            def mark_task_blocked(current: dict[str, Any]) -> None:
+                console = console_data(current)
+                saved = dict(console.get("tasks") or {})
+                item = dict(saved.get(identifier) or task)
+                item.update({"stage": "blocked", "status": "blocked", "error": reason, "updated_at": now_iso()})
+                saved[identifier] = item
+                console["tasks"] = saved
+                self._event(console, "workflow_blocked", reason, identifier)
+                self._save_console(current, console)
+
+            self.store.update(mark_task_blocked)
+            try:
+                value = json.loads(request_path.read_text(encoding="utf-8"))
+                if isinstance(value, dict):
+                    value.update({"status": "blocked", "error": reason, "updated_at": now_iso()})
+                    temporary = request_path.with_suffix(request_path.suffix + ".tmp")
+                    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                    temporary.replace(request_path)
+            except (OSError, json.JSONDecodeError):
+                pass
+            raise MaintainerError(reason)
         return workflow_id
 
     def start_workflow(self, identifier: str) -> dict[str, Any]:
-        """Dispatch the shared end-to-end workflow in read-only publish mode."""
+        """Queue the shared end-to-end workflow for the systemd Live worker."""
         state = self.store.read()
         task = self._find_task(identifier, state)
         if not task or task.get("kind") != "issue":
             raise MaintainerError("Only issue tasks can start the unified workflow")
         if not task.get("eligible"):
             raise MaintainerError("Filtered issues cannot be dispatched")
+        if self.config.mode != "live" or not self.config.automatic_prs:
+            raise MaintainerError("Automatic workflows are paused until the live configuration is active")
         repository = self._repository_for_task(task)
         workflows = list(self.workflow_store.snapshot().get("runs") or [])
         if any(
@@ -1190,12 +1293,11 @@ uncertainties. Clearly separate observed facts from hypotheses.
             "workflow_id": workflow_id,
             "label": artifact.get("label") or artifact_name,
             "name": path.name,
-            "path": str(path),
-            "content": path.read_text(encoding="utf-8", errors="replace"),
+            "content": public_value(path.read_text(encoding="utf-8", errors="replace")),
         }
 
     def control_workflow(self, workflow_id: str, action: str) -> dict[str, Any]:
-        allowed = {"pause", "resume", "cancel", "approve_publish", "retry"}
+        allowed = {"pause", "resume", "cancel", "retry"}
         if action not in allowed:
             raise MaintainerError(f"Unsupported workflow action: {action}")
         run = self.workflow_detail(workflow_id)
@@ -1217,28 +1319,26 @@ uncertainties. Clearly separate observed facts from hypotheses.
             issue = self._issue_for_workflow(task, repository)
             self._dispatch_workflow(identifier, task, repository, issue, retry_of=workflow_id)
             return self.snapshot()
-        if action == "approve_publish":
-            if run.get("status") not in {"blocked", "running", "paused"}:
-                raise MaintainerError("Publish preview is no longer active")
+        engine = WorkflowEngine(
+            self.config,
+            store=self.workflow_store,
+            write_mode="automatic",
+            runner_name="console-control",
+        )
+        engine.request_control(action, workflow_id)
+        return self.snapshot()
 
-            def mutate(current: dict[str, Any]) -> None:
-                controls = dict(current.get("controls") or {})
-                controls["publish_approved"] = True
-                controls["last_action"] = action
-                current["controls"] = controls
-                preview = dict(current.get("preview") or {})
-                publish = dict(preview.get("publish") or {})
-                publish["status"] = "approved_preview_only"
-                preview["publish"] = publish
-                current["preview"] = preview
-                current["updated_at"] = now_iso()
+    def control_automation(self, action: str) -> dict[str, Any]:
+        if action not in {"pause", "resume"}:
+            raise MaintainerError("Automation control only supports pause or resume")
+        paused = action == "pause"
 
-            self.workflow_store.update(workflow_id, mutate)
-            return self.snapshot()
-        session = self.workflow_sessions.get(workflow_id)
-        if not session:
-            raise MaintainerError("The Console worker is no longer attached; retry the workflow")
-        session["engine"].request_control(action, workflow_id)
+        def mutate(state: dict[str, Any]) -> None:
+            automation = dict(state.get("automation") or {})
+            automation.update({"paused": paused, "last_action": action, "updated_at": now_iso()})
+            state["automation"] = automation
+
+        self.store.update(mutate)
         return self.snapshot()
 
     def _run_workflow(
@@ -1290,6 +1390,8 @@ uncertainties. Clearly separate observed facts from hypotheses.
         self.store.update(mutate)
 
     def start_scan(self) -> dict[str, Any]:
+        if self.config.mode != "live":
+            raise MaintainerError("The Console is connected to a non-live configuration")
         with self.scan_lock:
             if self.scan_running:
                 raise MaintainerError("A scan is already running")
@@ -1300,11 +1402,39 @@ uncertainties. Clearly separate observed facts from hypotheses.
             scan = dict(console.get("scan") or {})
             scan.update({"status": "running", "last_started_at": now_iso()})
             console["scan"] = scan
-            self._event(console, "scan_started", "Manual read-only scan started")
+            self._event(console, "scan_started", "Automatic live cycle requested")
             self._save_console(state, console)
 
         self.store.update(mutate)
-        self.executor.submit(self._run_scan)
+        try:
+            started = subprocess.run(
+                ["systemctl", "--user", "start", "github-maintainer-live.service"],
+                env=self._scrubbed_environment(),
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            started = None
+            error = str(exc)
+        else:
+            error = (started.stderr or "").strip()[-600:] if started.returncode else ""
+        if started is None or started.returncode != 0:
+            with self.scan_lock:
+                self.scan_running = False
+            def mark_scan_failed(current: dict[str, Any]) -> None:
+                console = console_data(current)
+                scan = dict(console.get("scan") or {})
+                scan.update({"status": "failed", "last_finished_at": now_iso(), "error": error})
+                console["scan"] = scan
+                self._event(console, "scan_failed", "Automatic live cycle could not be started")
+                self._save_console(current, console)
+
+            self.store.update(mark_scan_failed)
+            raise MaintainerError("Live cycle could not be started" + (f": {error}" if error else ""))
+        with self.scan_lock:
+            self.scan_running = False
         return self.snapshot()
 
     def _run_scan(self) -> None:
@@ -1389,7 +1519,7 @@ class ConsoleHandler(BaseHTTPRequestHandler):
                     return
                 version = str(run.get("updated_at") or run.get("event_seq") or "")
                 if version != last_version:
-                    payload = json.dumps(run, ensure_ascii=False, separators=(",", ":"))
+                    payload = json.dumps(public_value(run), ensure_ascii=False, separators=(",", ":"))
                     self.wfile.write(f"id: {version}\ndata: {payload}\n\n".encode("utf-8"))
                     self.wfile.flush()
                     last_version = version
@@ -1419,7 +1549,7 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         parts = [unquote(part) for part in parsed.path.split("/") if part]
         if len(parts) == 3 and parts[:2] == ["api", "workflows"]:
             try:
-                self.send_json(self.app.workflow_detail(parts[2]))
+                self.send_json(public_value(self.app.workflow_detail(parts[2])))
             except MaintainerError as exc:
                 self.send_error_json(str(exc), HTTPStatus.NOT_FOUND)
             return
@@ -1461,6 +1591,11 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         try:
             if parsed.path == "/api/scan":
                 self.send_json(self.app.start_scan(), HTTPStatus.ACCEPTED)
+                return
+            if parsed.path == "/api/automation/control":
+                body = self.read_json_body()
+                action = str(body.get("action") or "").strip()
+                self.send_json(self.app.control_automation(action), HTTPStatus.ACCEPTED)
                 return
             parts = [unquote(part) for part in parsed.path.split("/") if part]
             if len(parts) == 4 and parts[:2] == ["api", "workflows"] and parts[3] == "start":

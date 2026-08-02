@@ -6,7 +6,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 
-from console.console_server import MaintainerConsole, StateStore, action_stage, build_tasks  # noqa: E402
+from console.console_server import MaintainerConsole, StateStore, action_stage, build_tasks, public_value  # noqa: E402
 from maintainer_agent import MaintainerError  # noqa: E402
 
 
@@ -162,3 +162,90 @@ def test_agent_environment_removes_external_credentials(monkeypatch):
     environment = MaintainerConsole._scrubbed_environment()
     assert "GH_TOKEN" not in environment
     assert "MOLTBOOK_API_KEY" not in environment
+
+
+def test_public_value_removes_host_paths_and_credentials():
+    payload = public_value(
+        {
+            "config_path": "/example/private/config.live.toml",
+            "artifact": "/example/private/state/workflows/run/verify.txt",
+            "worktree": "/example/private/worktree",
+            "message": "token moltbook_sk_private should not be shown",
+        }
+    )
+    assert "config_path" not in payload
+    assert payload["name"] == "verify.txt"
+    assert payload["worktree"] == "worktree"
+    assert "moltbook_sk_private" not in json.dumps(payload)
+
+
+def test_workflow_control_can_be_requested_without_an_attached_console_thread(tmp_path):
+    config_path = tmp_path / "config.toml"
+    state_dir = tmp_path / "state"
+    config_path.write_text(
+        f'''\n[agent]
+owner = "owner"
+mode = "live"
+automatic_prs = true
+
+[workspace]
+root = "{tmp_path / "workspace"}"
+state = "{state_dir}"
+
+[[repositories]]
+name = "owner/repo"
+path = "{tmp_path / "repo"}"
+validation_commands = ["git diff --check"]
+''',
+        encoding="utf-8",
+    )
+    app = MaintainerConsole(config_path)
+    app.workflow_store.create(
+        {
+            "id": "workflow-123456789abc",
+            "status": "running",
+            "current_stage": "implement",
+            "controls": {"pause_requested": False, "cancel_requested": False},
+            "agents": {},
+            "events": [],
+        }
+    )
+    try:
+        snapshot = app.control_workflow("workflow-123456789abc", "pause")
+    finally:
+        app.executor.shutdown(wait=False, cancel_futures=True)
+    run = next(item for item in snapshot["workflows"] if item["id"] == "workflow-123456789abc")
+    assert run["status"] == "paused"
+    assert run["controls"]["pause_requested"] is True
+
+
+def test_live_snapshot_hides_legacy_console_workflow(tmp_path):
+    config_path = tmp_path / "config.toml"
+    state_dir = tmp_path / "state"
+    config_path.write_text(
+        f'''\n[agent]
+owner = "owner"
+mode = "live"
+automatic_prs = true
+
+[workspace]
+root = "{tmp_path / "workspace"}"
+state = "{state_dir}"
+''',
+        encoding="utf-8",
+    )
+    app = MaintainerConsole(config_path)
+    app.workflow_store.create(
+        {
+            "id": "workflow-legacy123456",
+            "runner": "console",
+            "status": "blocked",
+            "target": {"number": 1},
+            "agents": {},
+        }
+    )
+    try:
+        snapshot = app.snapshot()
+    finally:
+        app.executor.shutdown(wait=False, cancel_futures=True)
+    assert snapshot["workflows"] == []

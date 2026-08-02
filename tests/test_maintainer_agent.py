@@ -26,6 +26,8 @@ from maintainer_agent import (  # noqa: E402
     github_fork_push_access,
     live_preflight,
     merge_gate,
+    pacing_limits,
+    repository_from_url,
     summarize_check_rollup,
     summarize_maintenance,
     summarize_releases,
@@ -144,6 +146,50 @@ def test_plan_respects_cooldown_and_global_limit():
     )
     assert len(report["planned_new_prs"]) == 1
     assert report["planned_new_prs"][0]["repository"] != repositories[0].name
+
+
+def test_global_search_normalizes_public_issue_repository_and_filters_prs():
+    def runner(args):
+        assert args[:2] == ["gh", "api"]
+        return json.dumps(
+            {
+                "items": [
+                    {
+                        "number": 7,
+                        "title": "Fix focus",
+                        "body": "A reproducible bug",
+                        "html_url": "https://github.com/example/project/issues/7",
+                        "repository_url": "https://api.github.com/repos/example/project",
+                    },
+                    {
+                        "number": 8,
+                        "title": "PR",
+                        "pull_request": {"url": "x"},
+                        "html_url": "https://github.com/example/project/pull/8",
+                    },
+                ]
+            }
+        )
+
+    results = GitHubClient(runner).search_open_issues()
+    assert results[0]["repository"] == "example/project"
+    assert len(results) == 1
+    assert repository_from_url("https://github.com/example/project/issues/7") == "example/project"
+
+
+def test_pacing_expands_after_healthy_streak_but_respects_daily_quota():
+    repository = Repository("example/project", Path("/tmp/project"), ("bug",))
+    cfg = config(repository, daily_pr_limit=2, healthy_streak_to_expand=3, healthy_max_active_prs=5, healthy_max_new_prs_per_cycle=2)
+    expanded = pacing_limits(cfg, {"pacing": {"healthy_streak": 3}, "new_pr_at": []}, NOW)
+    assert expanded["mode"] == "expanded"
+    assert expanded["max_active_prs"] == 5
+    assert expanded["max_new_prs_per_cycle"] == 2
+    exhausted = pacing_limits(
+        cfg,
+        {"pacing": {"healthy_streak": 3}, "new_pr_at": ["2026-08-01T12:00:00Z", "2026-08-01T13:00:00Z"]},
+        NOW,
+    )
+    assert exhausted["max_new_prs_per_cycle"] == 0
 
 
 def test_pull_request_classification_prefers_actionable_failures():

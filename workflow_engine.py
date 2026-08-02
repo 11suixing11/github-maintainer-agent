@@ -298,6 +298,12 @@ class WorkflowEngine:
             "events": [],
             "output": [],
             "preview": {},
+            "writer": {
+                "committed": False,
+                "pushed": False,
+                "pr_opened": False,
+                "issue_linked": False,
+            },
             "controls": {
                 "pause_requested": False,
                 "cancel_requested": False,
@@ -411,6 +417,17 @@ class WorkflowEngine:
         if not self.control:
             return
         stage = stage or (self._get(run_id) or {}).get("current_stage") or "running"
+        run = self._get(run_id) or {}
+        controls = run.get("controls") or {}
+        automation = self.controller.load_state(self.config.state_path / "state.json").get("automation") or {}
+        requested_pause = bool(controls.get("pause_requested") or automation.get("paused"))
+        requested_cancel = bool(controls.get("cancel_requested"))
+        if requested_cancel and not self.control.cancelled:
+            self.control.request_cancel()
+        elif requested_pause and not self.control.paused:
+            self.control.request_pause()
+        elif not requested_pause and self.control.paused and not self.control.cancelled:
+            self.control.request_resume()
         if self.control.paused:
             with self._control_lock:
                 should_emit = run_id not in self._pause_notified
@@ -428,34 +445,44 @@ class WorkflowEngine:
 
     def request_control(self, action: str, run_id: str | None = None) -> dict[str, Any]:
         run_id = run_id or self.active_run_id
-        if not run_id or not self.control:
-            raise WorkflowBlocked("This workflow is not attached to a live Console worker")
+        if not run_id:
+            raise WorkflowBlocked("Workflow run id is required")
         run = self._get(run_id)
         if not run:
             raise WorkflowBlocked("Workflow run was not found")
         status = str(run.get("status") or "")
         if action == "pause" and status == "running":
-            self.control.request_pause()
+            if self.control:
+                self.control.request_pause()
             self._emit(run_id, run.get("current_stage") or "running", "paused", "Pause requested by operator", details={"action": action})
         elif action == "resume" and status == "paused":
-            self.control.request_resume()
+            if self.control:
+                self.control.request_resume()
             self._emit(run_id, run.get("current_stage") or "running", "running", "Resume requested by operator", details={"action": action})
         elif action == "cancel" and status in {"running", "paused", "cancelling"}:
-            self.control.request_cancel()
+            if self.control:
+                self.control.request_cancel()
             self._emit(run_id, run.get("current_stage") or "running", "cancelling", "Cancellation requested by operator", details={"action": action})
         else:
             raise WorkflowBlocked(f"Cannot {action} workflow in status {status or 'unknown'}")
 
         def mutate(current: dict[str, Any]) -> None:
             controls = dict(current.get("controls") or {})
+            pause_requested = action == "pause" or (action != "resume" and bool(controls.get("pause_requested")))
             controls.update(
                 {
-                    "pause_requested": self.control.paused,
-                    "cancel_requested": self.control.cancelled,
+                    "pause_requested": pause_requested,
+                    "cancel_requested": action == "cancel" or bool(controls.get("cancel_requested")),
                     "last_action": action,
                 }
             )
             current["controls"] = controls
+            if action == "pause":
+                current["status"] = "paused"
+            elif action == "resume":
+                current["status"] = "running"
+            elif action == "cancel":
+                current["status"] = "cancelling"
 
         self.store.update(run_id, mutate)
         return self._get(run_id) or run
@@ -473,6 +500,26 @@ class WorkflowEngine:
             run["artifacts"] = artifacts[-80:]
 
         self.store.update(run_id, mutate)
+
+    def _writer_checkpoint(self, run_id: str, **values: Any) -> None:
+        """Persist each external-write boundary before moving to the next one."""
+        def mutate(run: dict[str, Any]) -> None:
+            writer = dict(run.get("writer") or {})
+            writer.update(values)
+            run["writer"] = writer
+            run["updated_at"] = now_iso()
+
+        self.store.update(run_id, mutate)
+
+    def _existing_open_pr(self, repository: Any, branch: str) -> dict[str, Any] | None:
+        finder = getattr(self.client, "pull_request_for_head", None)
+        if not callable(finder):
+            return None
+        try:
+            return finder(repository.name, f"{self.config.owner}:{branch}")
+        except Exception as exc:
+            self._emit_output(self.active_run_id or "", "writer", f"Existing PR lookup skipped: {safe_error(exc)}")
+            return None
 
     def _finish(self, run_id: str, status: str, message: str, reasons: list[str] | None = None) -> dict[str, Any]:
         timestamp = now_iso()
@@ -953,38 +1000,66 @@ class WorkflowEngine:
             },
         )
         self._external_gate(run_id, preflight, "automatic_prs")
+        current_run = self._get(run_id) or {}
+        writer = current_run.get("writer") or {}
+        if writer.get("pr_opened") and writer.get("pr_url"):
+            return {
+                "status": "pr_opened",
+                "pr_url": writer["pr_url"],
+                "issue_comment": "already_recorded",
+                "branch": implementation["branch"],
+            }
+        existing = self._existing_open_pr(repository, implementation["branch"])
+        if existing:
+            pr_url = str(existing.get("url") or existing.get("html_url") or "")
+            self._writer_checkpoint(run_id, pr_opened=True, pr_url=pr_url, existing=True)
+            self._record_preview(run_id, "publish", {"status": "completed", "mode": self.write_mode, "pr_url": pr_url, "idempotent": True})
+            self._emit(run_id, "publish", "completed", "Existing pull request found; publish step resumed idempotently", role="writer", details={"pr_url": pr_url})
+            return {"status": "pr_opened", "pr_url": pr_url, "issue_comment": "already_open", "branch": implementation["branch"]}
         worktree = Path(implementation["worktree"])
         paths = list(implementation.get("changed_paths") or [])
         push_remote = self.controller.select_push_remote(repository, self.config.owner)
         if not re.fullmatch(r"[A-Za-z0-9._-]+", push_remote) or push_remote.startswith("-"):
             raise WorkflowBlocked("Selected push remote has an unsafe name")
         self._emit(run_id, "publish", "running", "All gates passed; publishing the focused branch", role="writer", command="git commit + git push + gh pr create")
-        self._command(["git", "add", "--", *paths], worktree)
         title = f"fix: {str(issue.get('title') or 'address reported issue').strip()}"[:72].rstrip()
-        self._command(
-            [
-                "git",
-                "-c",
-                f"user.name={self.config.identity.display_name}",
-                "-c",
-                f"user.email={self.config.identity.email}",
-                "commit",
-                "-m",
-                title,
-            ],
-            worktree,
-        )
-        self._command(["git", "push", "--set-upstream", push_remote, implementation["branch"]], worktree)
+        if not writer.get("committed"):
+            self._command(["git", "add", "--", *paths], worktree)
+            self._command(
+                [
+                    "git",
+                    "-c",
+                    f"user.name={self.config.identity.display_name}",
+                    "-c",
+                    f"user.email={self.config.identity.email}",
+                    "commit",
+                    "-m",
+                    title,
+                ],
+                worktree,
+            )
+            commit_sha = self._command(["git", "rev-parse", "HEAD"], worktree).strip()
+            self._writer_checkpoint(run_id, committed=True, commit_sha=commit_sha)
+        else:
+            commit_sha = str(writer.get("commit_sha") or self._command(["git", "rev-parse", "HEAD"], worktree).strip())
+        if not writer.get("pushed"):
+            self._command(["git", "push", "--set-upstream", push_remote, implementation["branch"]], worktree)
+            self._writer_checkpoint(run_id, pushed=True)
         body_path = Path(communication["draft"])
         pr_url = self.client.create_pull_request(repository.name, repository.base_branch, f"{self.config.owner}:{implementation['branch']}", title, body_path)
+        self._writer_checkpoint(run_id, pr_opened=True, pr_url=str(pr_url))
         comment_status = "sent"
         try:
             self.client.comment_issue(repository.name, int(issue.get("number") or 0), f"The focused fix is available for review: {pr_url}")
+            self._writer_checkpoint(run_id, issue_linked=True)
         except Exception:
             comment_status = "blocked"
         state = self.controller.load_state(self.config.state_path / "state.json")
         last_new = dict(state.get("last_new_pr_at") or {})
         last_new[repository.name] = self.controller.utc_now().isoformat()
+        opened = list(state.get("new_pr_at") or [])
+        opened.append(last_new[repository.name])
+        state["new_pr_at"] = opened[-100:]
         state["last_new_pr_at"] = last_new
         state["history"] = (state.get("history") or [])[-49:] + [{"repository": repository.name, "issue": int(issue.get("number") or 0), "pr_url": pr_url, "status": "opened"}]
         self.controller.save_state(self.config.state_path / "state.json", state)
@@ -1008,6 +1083,13 @@ class WorkflowEngine:
             },
         )
         self._external_gate(run_id, preflight, "automatic_followups")
+        followup_key = f"{repository.name}#{int(pr.get('number') or 0)}"
+        durable_state = self.controller.load_state(self.config.state_path / "state.json")
+        prior_followup = (durable_state.get("writer_followups") or {}).get(followup_key)
+        if isinstance(prior_followup, dict) and prior_followup.get("head_branch") == implementation.get("head_branch"):
+            self._writer_checkpoint(run_id, pushed=True, followup_recorded=True, head_branch=implementation.get("head_branch"))
+            self._emit(run_id, "publish", "completed", "Existing follow-up checkpoint found; publish step resumed idempotently", role="writer")
+            return {"status": "pr_updated", "issue_comment": "already_recorded", "head_branch": implementation["head_branch"]}
         worktree = Path(implementation["worktree"])
         paths = list(implementation.get("changed_paths") or [])
         head_branch = implementation["head_branch"]
@@ -1015,10 +1097,20 @@ class WorkflowEngine:
         if not re.fullmatch(r"[A-Za-z0-9._-]+", push_remote) or push_remote.startswith("-"):
             raise WorkflowBlocked("Selected follow-up push remote has an unsafe name")
         self._emit(run_id, "publish", "running", "All gates passed; updating the existing PR branch", role="writer", command="git commit + git push + gh pr comment")
-        self._command(["git", "add", "--all", "--", *paths], worktree)
         title = f"fix: follow up PR #{int(pr.get('number') or 0)} ({pr.get('action') or 'maintenance'})"[:72].rstrip()
-        self._command(["git", "-c", f"user.name={self.config.identity.display_name}", "-c", f"user.email={self.config.identity.email}", "commit", "-m", title], worktree)
-        self._command(["git", "push", push_remote, f"HEAD:{head_branch}"], worktree)
+        writer = (self._get(run_id) or {}).get("writer") or {}
+        if not writer.get("committed"):
+            self._command(["git", "add", "--all", "--", *paths], worktree)
+            self._command(["git", "-c", f"user.name={self.config.identity.display_name}", "-c", f"user.email={self.config.identity.email}", "commit", "-m", title], worktree)
+            self._writer_checkpoint(run_id, committed=True)
+        if not writer.get("pushed"):
+            self._command(["git", "push", push_remote, f"HEAD:{head_branch}"], worktree)
+            updated_state = self.controller.load_state(self.config.state_path / "state.json")
+            followups = dict(updated_state.get("writer_followups") or {})
+            followups[followup_key] = {"head_branch": head_branch, "updated_at": self.controller.utc_now().isoformat()}
+            updated_state["writer_followups"] = followups
+            self.controller.save_state(self.config.state_path / "state.json", updated_state)
+            self._writer_checkpoint(run_id, pushed=True, followup_recorded=True, head_branch=head_branch)
         comment_status = "sent"
         try:
             self.client.comment_pull_request(repository.name, int(pr.get("number") or 0), f"Automated follow-up completed for `{pr.get('action') or 'maintenance'}`. The branch was updated after validation; please review the new commit.")
