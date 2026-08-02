@@ -1,10 +1,4 @@
-state/state.json
-state/*.json
-state/tasks/*.json
-state/tasks/*.md
-state/console/
-state/*.lock
-state/*.tmp
+state/
 config.live.toml
 config.toml
 live.env
