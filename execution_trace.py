@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fcntl
 import json
+import re
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -18,12 +19,37 @@ MAX_HISTORY = 30
 TERMINAL_STATUSES = {"completed", "failed", "blocked"}
 
 
+_TRACE_REDACTIONS = (
+    (re.compile(r"-----BEGIN [^-\r\n]*PRIVATE KEY-----[\s\S]*?-----END [^-\r\n]*PRIVATE KEY-----"), "[redacted]"),
+    (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+"), "Bearer [redacted]"),
+    (re.compile(r"(?i)(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|moltbook_[A-Za-z0-9_-]+)"), "[redacted]"),
+    (re.compile(r"(?<![/:A-Za-z0-9_])/(?:[A-Za-z0-9._~+@%-]+/)*[A-Za-z0-9._~+@%-]+"), "[local]"),
+)
+
+
 def now_iso() -> str:
     return datetime.now(UTC).isoformat()
 
 
 def default_trace() -> dict[str, Any]:
     return {"schema_version": 1, "current": None, "history": []}
+
+
+def _redact_trace_value(value: Any) -> Any:
+    if isinstance(value, str):
+        for pattern, replacement in _TRACE_REDACTIONS:
+            value = pattern.sub(replacement, value)
+        return value
+    if isinstance(value, dict):
+        return {
+            _redact_trace_value(key) if isinstance(key, str) else key: _redact_trace_value(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact_trace_value(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_redact_trace_value(item) for item in value)
+    return value
 
 
 class ExecutionTrace:
@@ -33,7 +59,7 @@ class ExecutionTrace:
         self.state_path = Path(state_path).expanduser()
         self.path = (trace_path or self.state_path / TRACE_FILE_NAME).expanduser()
         self.lock_path = self.path.with_suffix(self.path.suffix + ".lock")
-        self.run_id = run_id
+        self.run_id = _redact_trace_value(run_id) if run_id else None
 
     def _read_unlocked(self) -> dict[str, Any]:
         if not self.path.exists():
@@ -48,7 +74,7 @@ class ExecutionTrace:
         merged.update(value)
         if not isinstance(merged.get("history"), list):
             merged["history"] = []
-        return merged
+        return _redact_trace_value(merged)
 
     @contextmanager
     def _locked(self) -> Iterator[None]:
@@ -62,7 +88,8 @@ class ExecutionTrace:
 
     def _write_unlocked(self, value: dict[str, Any]) -> None:
         temporary = self.path.with_suffix(self.path.suffix + ".tmp")
-        temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        safe_value = _redact_trace_value(value)
+        temporary.write_text(json.dumps(safe_value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         temporary.replace(self.path)
 
     def snapshot(self) -> dict[str, Any]:
@@ -78,6 +105,11 @@ class ExecutionTrace:
         command: str | None,
         details: dict[str, Any] | None,
     ) -> dict[str, Any]:
+        phase = _redact_trace_value(phase)
+        status = _redact_trace_value(status)
+        message = _redact_trace_value(message)
+        command = _redact_trace_value(command) if command else None
+        details = _redact_trace_value(details) if details else None
         events = list(current.get("events") or [])
         event = {
             "sequence": len(events) + 1,
@@ -108,6 +140,9 @@ class ExecutionTrace:
         trigger: str = "systemd timer",
         message: str = "Maintainer cycle started",
     ) -> str:
+        kind = _redact_trace_value(kind)
+        trigger = _redact_trace_value(trigger)
+        message = _redact_trace_value(message)
         self.run_id = self.run_id or f"{kind}-{uuid.uuid4().hex[:12]}"
         started_at = now_iso()
         current: dict[str, Any] = {

@@ -44,3 +44,37 @@ def test_execution_trace_ignores_updates_from_a_previous_run(tmp_path):
     assert snapshot["current"]["id"] == "second"
     assert snapshot["current"]["events"][-1]["message"] != "stale update"
     assert first_id != "second"
+
+
+def test_execution_trace_redacts_sensitive_event_content_before_persistence(tmp_path):
+    bearer = "Bearer bearer-example-value"
+    github_token = "ghp_0123456789abcdefghijklmnopqrstuvwxyz"
+    moltbook_token = "moltbook_sk_0123456789abcdef"
+    private_key_material = "private-key-material"
+    private_key = f"-----BEGIN PRIVATE KEY-----\n{private_key_material}\n-----END PRIVATE KEY-----"
+    local_path = str(tmp_path / "private" / "config.toml")
+
+    trace = ExecutionTrace(tmp_path / "state")
+    trace.start(message=f"started with {bearer}")
+    trace.event(
+        "authentication",
+        message=f"{bearer} {github_token} {moltbook_token}",
+        command=f"cat {local_path} --token {github_token}",
+        details={
+            "bearer": bearer,
+            "github": github_token,
+            "moltbook": moltbook_token,
+            "private_key": private_key,
+            "path": local_path,
+            "nested": [private_key, local_path],
+        },
+    )
+
+    persisted = (tmp_path / "state" / "execution.json").read_text(encoding="utf-8")
+    for secret in (bearer, github_token, moltbook_token, private_key_material, str(tmp_path)):
+        assert secret not in persisted
+    assert "[redacted]" in persisted
+    assert "[local]" in persisted
+
+    snapshot = trace.snapshot()
+    assert [event["phase"] for event in snapshot["current"]["events"]] == ["starting", "authentication"]
