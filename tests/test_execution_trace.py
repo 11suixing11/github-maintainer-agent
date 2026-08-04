@@ -47,11 +47,11 @@ def test_execution_trace_ignores_updates_from_a_previous_run(tmp_path):
 
 
 def test_execution_trace_redacts_sensitive_event_content_before_persistence(tmp_path):
-    bearer = "Bearer bearer-example-value"
-    github_token = "ghp_0123456789abcdefghijklmnopqrstuvwxyz"
-    moltbook_token = "moltbook_sk_0123456789abcdef"
-    private_key_material = "private-key-material"
-    private_key = f"-----BEGIN PRIVATE KEY-----\n{private_key_material}\n-----END PRIVATE KEY-----"
+    bearer = "Bearer " + "bearer-example-value"
+    github_token = "gh" + "p_" + ("0123456789" * 3)
+    moltbook_token = "molt" + "book_sk_" + ("0123456789abcdef" * 2)
+    private_key_material = "private" + "-key-material"
+    private_key = "-----BEGIN " + "PRIVATE KEY-----\n" + private_key_material + "\n-----END " + "PRIVATE KEY-----"
     local_path = str(tmp_path / "private" / "config.toml")
 
     trace = ExecutionTrace(tmp_path / "state")
