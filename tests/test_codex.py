@@ -25,16 +25,33 @@ def test_run_codex_assembles_read_only_command(tmp_path):
             handle.write("WHAT THIS PR DOES\nfine")
         return fake_process()
 
-    report = run_codex("prompt text", model="some-model", timeout=42, runner=runner)
+    report = run_codex(
+        "prompt text", model="some-model", effort="high", timeout=42, runner=runner
+    )
     command = captured["command"]
     assert command[0] == "codex"
     assert command[1] == "exec"
     assert command[command.index("--sandbox") + 1] == "read-only"
     assert command[command.index("--model") + 1] == "some-model"
+    assert command[command.index("-c") + 1] == "model_reasoning_effort=high"
     assert command[-1] == "-"
     assert captured["input_text"] == "prompt text"
     assert captured["timeout"] == 42
     assert report == "WHAT THIS PR DOES\nfine"
+
+
+def test_run_codex_omits_effort_flag_when_unset(tmp_path):
+    captured: dict = {}
+
+    def runner(command, **_):
+        captured["command"] = command
+        out_index = command.index("-o") + 1
+        with open(command[out_index], "w", encoding="utf-8") as handle:
+            handle.write("ok")
+        return fake_process()
+
+    run_codex("p", runner=runner)
+    assert "model_reasoning_effort" not in " ".join(captured["command"])
 
 
 def test_run_codex_omits_model_flag_when_unset(tmp_path):

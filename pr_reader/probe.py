@@ -52,6 +52,7 @@ def analyze_one(
     language: str,
     *,
     model: str | None = None,
+    effort: str | None = None,
     timeout: int = 300,
     max_diff_lines: int = 3000,
     pipeline_runner: Callable[..., Any] | None = None,
@@ -65,6 +66,7 @@ def analyze_one(
         diff,
         language=language,
         model=model,
+        effort=effort,
         timeout=timeout,
         max_diff_lines=max_diff_lines,
         runner=pipeline_runner,
@@ -127,6 +129,8 @@ def watch_once(
     state: dict[str, Any],
     *,
     max_per_cycle: int = 2,
+    model: str | None = None,
+    effort: str | None = None,
     timeout: int = 300,
     list_runner: Callable[..., Any] | None = None,
     pipeline_runner: Callable[..., Any] | None = None,
@@ -153,6 +157,8 @@ def watch_once(
                     repository,
                     number,
                     config.language,
+                    model=model,
+                    effort=effort,
                     timeout=timeout,
                     pipeline_runner=pipeline_runner,
                     fetch_runner=None if list_runner is None else list_runner,
@@ -185,6 +191,9 @@ def watch_loop(
     config_path: Path,
     interval_override: int | None,
     max_per_cycle: int,
+    model: str | None = None,
+    effort: str | None = None,
+    timeout: int = 300,
     serve: bool,
     port: int,
     root: Path,
@@ -213,7 +222,7 @@ def watch_loop(
     try:
         while True:
             state = load_state(root)
-            watch_once(root, config, state, max_per_cycle=max_per_cycle)
+            watch_once(root, config, state, max_per_cycle=max_per_cycle, model=model, effort=effort, timeout=timeout)
             save_state(root, state)
             time.sleep(interval)
     except KeyboardInterrupt:

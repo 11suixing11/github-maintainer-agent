@@ -50,7 +50,7 @@ def test_scan_end_to_end_with_stubs(monkeypatch, capsys):
     def fake_fetch_diff(repository, number, runner=None):
         return "diff --git a/x b/x\n"
 
-    def fake_pipeline(pr, diff, *, language="zh", model=None, timeout=300, max_diff_lines=3000, runner=None):
+    def fake_pipeline(pr, diff, *, language="zh", model=None, effort=None, timeout=300, max_diff_lines=3000, runner=None):
         assert "diff --git a/x b/x" in diff
         assert language == "zh"
         return {
@@ -78,7 +78,7 @@ def test_scan_end_to_end_english(monkeypatch, capsys):
 
     seen: dict = {}
 
-    def fake_pipeline(pr, diff, *, language="zh", model=None, timeout=300, max_diff_lines=3000, runner=None):
+    def fake_pipeline(pr, diff, *, language="zh", model=None, effort=None, timeout=300, max_diff_lines=3000, runner=None):
         seen["language"] = language
         return {
             "report": "One line: adds offline sync\n\nWHAT THIS PR DOES\nok\nWHERE IT CHANGES\nok\nWHAT IT ADDS\nok",

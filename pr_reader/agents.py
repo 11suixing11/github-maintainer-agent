@@ -33,6 +33,7 @@ def _safe_run(
     prompt: str,
     *,
     model: str | None,
+    effort: str | None,
     timeout: int,
     runner: Callable[..., Any] | None,
 ) -> str:
@@ -40,7 +41,7 @@ def _safe_run(
     try:
         if runner is not None:
             return runner(label, prompt)
-        return run_codex(prompt, model=model, timeout=timeout)
+        return run_codex(prompt, model=model, effort=effort, timeout=timeout)
     except PrReaderError as exc:
         print(f"warning: {label} agent failed ({exc}); continuing without it", flush=True)
         return ""
@@ -52,6 +53,7 @@ def run_pipeline(
     *,
     language: str = "zh",
     model: str | None = None,
+    effort: str | None = None,
     timeout: int = 300,
     max_diff_lines: int = MAX_DIFF_LINES,
     runner: Callable[..., Any] | None = None,
@@ -62,10 +64,10 @@ def run_pipeline(
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         intent_future = pool.submit(
-            _safe_run, "intent", intent_prompt, model=model, timeout=timeout, runner=runner
+            _safe_run, "intent", intent_prompt, model=model, effort=effort, timeout=timeout, runner=runner
         )
         changes_future = pool.submit(
-            _safe_run, "changes", changes_prompt, model=model, timeout=timeout, runner=runner
+            _safe_run, "changes", changes_prompt, model=model, effort=effort, timeout=timeout, runner=runner
         )
         intent_analysis = intent_future.result()
         changes_analysis = changes_future.result()
@@ -74,7 +76,7 @@ def run_pipeline(
         raise PrReaderError("both analyst agents failed; no basis for a report")
 
     simplify_prompt = build_simplify_prompt(pr, intent_analysis, changes_analysis, language)
-    report = _safe_run("simplify", simplify_prompt, model=model, timeout=timeout, runner=runner)
+    report = _safe_run("simplify", simplify_prompt, model=model, effort=effort, timeout=timeout, runner=runner)
     if not report:
         raise PrReaderError("simplifier agent failed; no report could be produced")
 

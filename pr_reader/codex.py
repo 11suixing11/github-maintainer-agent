@@ -45,6 +45,7 @@ def run_codex(
     *,
     codex_binary: str = "codex",
     model: str | None = None,
+    effort: str | None = None,
     timeout: int = DEFAULT_TIMEOUT_SECONDS,
     runner: Callable[..., subprocess.CompletedProcess[str]] = run_command,
 ) -> str:
@@ -67,6 +68,8 @@ def run_codex(
         ]
         if model:
             command.extend(["--model", model])
+        if effort:
+            command.extend(["-c", f"model_reasoning_effort={effort}"])
         command.append("-")
         completed = runner(
             command,
