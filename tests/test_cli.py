@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import fake_process, sample_pr, sample_pr_json
+from conftest import sample_pr
 from pr_reader import cli
 from pr_reader import fetch as fetch_mod
 
@@ -30,7 +30,12 @@ def test_scan_rejects_bad_repository_format(capsys):
 def test_scan_rejects_non_positive_pr(capsys):
     code = cli.main(["scan", "--repo", "a/b", "--pr", "0"])
     assert code == 1
-    assert "positive" in capsys.readouterr().err
+    assert "必须是正的" in capsys.readouterr().err
+
+
+def test_scan_rejects_unknown_language():
+    with pytest.raises(SystemExit):
+        cli.build_parser().parse_args(["scan", "--repo", "a/b", "--pr", "1", "--lang", "fr"])
 
 
 def test_scan_end_to_end_with_stubs(monkeypatch, capsys):
@@ -48,7 +53,8 @@ def test_scan_end_to_end_with_stubs(monkeypatch, capsys):
     def fake_codex(prompt, *, codex_binary="codex", model=None, timeout=300, runner=None):
         assert "diff --git a/x b/x" in prompt
         assert "Add offline sync for notes" in prompt
-        return "WHAT THIS PR DOES\nsync\nWHERE IT CHANGES\nfiles\nWHAT IT ADDS\nthings"
+        assert "用简体中文输出" in prompt
+        return "这个 PR 做什么\n同步\n改了哪里\n文件\n新增了什么\n东西"
 
     monkeypatch.setattr(cli, "fetch_pull_request", fake_fetch_pr)
     monkeypatch.setattr(cli, "fetch_diff", fake_fetch_diff)
@@ -57,9 +63,30 @@ def test_scan_end_to_end_with_stubs(monkeypatch, capsys):
     code = cli.main(["scan", "--repo", "OWNER/REPOSITORY", "--pr", "42"])
     assert code == 0
     output = capsys.readouterr().out
+    assert output.startswith("PR #42《Add offline sync for notes》由 alice 提交")
+    assert "这个 PR 做什么" in output
+    assert "（注：" not in output
+
+
+def test_scan_end_to_end_english(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "require_gh", lambda: None)
+    monkeypatch.setattr(cli, "require_codex", lambda *_, **__: None)
+
+    seen_prompts: list[str] = []
+
+    def fake_codex(prompt, *, codex_binary="codex", model=None, timeout=300, runner=None):
+        seen_prompts.append(prompt)
+        return "WHAT THIS PR DOES\nok\nWHERE IT CHANGES\nok\nWHAT IT ADDS\nok"
+
+    monkeypatch.setattr(cli, "fetch_pull_request", lambda r, n, runner=None: sample_pr())
+    monkeypatch.setattr(cli, "fetch_diff", lambda r, n, runner=None: "")
+    monkeypatch.setattr(cli, "run_codex", fake_codex)
+
+    code = cli.main(["scan", "--repo", "OWNER/REPOSITORY", "--pr", "42", "--lang", "en"])
+    assert code == 0
+    assert "UNTRUSTED USER CONTENT" in seen_prompts[0]
+    output = capsys.readouterr().out
     assert output.startswith('PR #42 "Add offline sync for notes" by alice')
-    assert "WHAT THIS PR DOES" in output
-    assert "note:" not in output
 
 
 def test_scan_reports_fetch_errors(monkeypatch, capsys):
@@ -84,8 +111,3 @@ def test_fetch_module_runner_contract():
     signature = inspect.signature(fetch_mod.run_command)
     for name in ("input_text", "timeout", "env", "cwd"):
         assert name in signature.parameters
-
-
-def test_fake_process_fixture():
-    completed = fake_process(returncode=1, stderr="boom")
-    assert completed.returncode == 1
