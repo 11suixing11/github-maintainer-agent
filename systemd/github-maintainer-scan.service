@@ -1,8 +1,0 @@
-[Unit]
-Description=Human-paced GitHub maintainer scan
-
-[Service]
-Type=oneshot
-WorkingDirectory=%h/github-maintenance/maintainer-agent
-Environment=PATH=%h/.local/bin:%h/.bun/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/usr/bin/python3 %h/github-maintenance/maintainer-agent/maintainer_agent.py --config %h/github-maintenance/maintainer-agent/config.toml scan
