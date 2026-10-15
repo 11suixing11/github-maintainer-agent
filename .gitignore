@@ -2,6 +2,7 @@ state/
 config.live.toml
 config.toml
 live.env
+.codely/
 output/playwright/
 .playwright-cli/
 *.pyc
