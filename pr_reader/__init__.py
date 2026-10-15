@@ -1,11 +1,13 @@
 """pr_reader - local, read-only GitHub pull request comprehension.
 
-Understand what a pull request actually does - locally. Fetch a PR's
-metadata and diff with the GitHub CLI, ask the user's own Codex CLI
-(read-only sandbox) to explain it, and print a plain report.
+Understand what a pull request actually does - locally. `scan` explains
+one PR on demand; `watch` probes for new PRs and runs a three-agent
+pipeline (intent + changes in parallel, then a simplifier) on each new
+one, archiving plain-language reports and serving a local web inbox.
+Everything is read-only toward GitHub.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 
 class PrReaderError(Exception):

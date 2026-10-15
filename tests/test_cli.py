@@ -50,15 +50,19 @@ def test_scan_end_to_end_with_stubs(monkeypatch, capsys):
     def fake_fetch_diff(repository, number, runner=None):
         return "diff --git a/x b/x\n"
 
-    def fake_codex(prompt, *, codex_binary="codex", model=None, timeout=300, runner=None):
-        assert "diff --git a/x b/x" in prompt
-        assert "Add offline sync for notes" in prompt
-        assert "用简体中文输出" in prompt
-        return "这个 PR 做什么\n同步\n改了哪里\n文件\n新增了什么\n东西"
+    def fake_pipeline(pr, diff, *, language="zh", model=None, timeout=300, max_diff_lines=3000, runner=None):
+        assert "diff --git a/x b/x" in diff
+        assert language == "zh"
+        return {
+            "report": "一句话：加了离线同步。\n\n这个 PR 做什么\n同步\n改了哪里\n文件\n新增了什么\n东西",
+            "one_liner": "加了离线同步。",
+            "intent_analysis": "i",
+            "changes_analysis": "c",
+        }
 
     monkeypatch.setattr(cli, "fetch_pull_request", fake_fetch_pr)
     monkeypatch.setattr(cli, "fetch_diff", fake_fetch_diff)
-    monkeypatch.setattr(cli, "run_codex", fake_codex)
+    monkeypatch.setattr(cli, "run_pipeline", fake_pipeline)
 
     code = cli.main(["scan", "--repo", "OWNER/REPOSITORY", "--pr", "42"])
     assert code == 0
@@ -72,19 +76,24 @@ def test_scan_end_to_end_english(monkeypatch, capsys):
     monkeypatch.setattr(cli, "require_gh", lambda: None)
     monkeypatch.setattr(cli, "require_codex", lambda *_, **__: None)
 
-    seen_prompts: list[str] = []
+    seen: dict = {}
 
-    def fake_codex(prompt, *, codex_binary="codex", model=None, timeout=300, runner=None):
-        seen_prompts.append(prompt)
-        return "WHAT THIS PR DOES\nok\nWHERE IT CHANGES\nok\nWHAT IT ADDS\nok"
+    def fake_pipeline(pr, diff, *, language="zh", model=None, timeout=300, max_diff_lines=3000, runner=None):
+        seen["language"] = language
+        return {
+            "report": "One line: adds offline sync\n\nWHAT THIS PR DOES\nok\nWHERE IT CHANGES\nok\nWHAT IT ADDS\nok",
+            "one_liner": "adds offline sync",
+            "intent_analysis": "i",
+            "changes_analysis": "c",
+        }
 
     monkeypatch.setattr(cli, "fetch_pull_request", lambda r, n, runner=None: sample_pr())
     monkeypatch.setattr(cli, "fetch_diff", lambda r, n, runner=None: "")
-    monkeypatch.setattr(cli, "run_codex", fake_codex)
+    monkeypatch.setattr(cli, "run_pipeline", fake_pipeline)
 
     code = cli.main(["scan", "--repo", "OWNER/REPOSITORY", "--pr", "42", "--lang", "en"])
     assert code == 0
-    assert "UNTRUSTED USER CONTENT" in seen_prompts[0]
+    assert seen["language"] == "en"
     output = capsys.readouterr().out
     assert output.startswith('PR #42 "Add offline sync for notes" by alice')
 

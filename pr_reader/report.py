@@ -122,3 +122,46 @@ def render_report(pr: dict[str, Any], model_report: str, language: str = "zh") -
         else:
             lines.append(f"（注：模型输出缺少预期的段落：{'、'.join(absent)}）")
     return "\n".join(lines)
+
+
+STATUS_LABELS = {
+    "open": "open",
+    "merged": "merged",
+    "closed": "closed",
+}
+STATUS_LABELS_ZH = {
+    "open": "开放中",
+    "merged": "已合并",
+    "closed": "已关闭",
+}
+
+
+def render_status_badge(status: str, language: str = "zh") -> str:
+    """A short status label for the inbox view."""
+    table = STATUS_LABELS_ZH if language == "zh" else STATUS_LABELS
+    return table.get(str(status or "open").lower(), status or "open")
+
+
+def render_archive_report(
+    pr: dict[str, Any],
+    model_report: str,
+    language: str = "zh",
+    status: str = "open",
+) -> str:
+    """Report format for archived files: status line plus factual header."""
+    if language == "en":
+        status_line = f"status: {render_status_badge(status, 'en')}"
+    else:
+        status_line = f"状态：{render_status_badge(status, 'zh')}"
+    lines = [status_line, ""]
+    lines.extend(factual_header(pr, language))
+    lines.append("")
+    lines.append(model_report)
+    absent = missing_sections(model_report, language)
+    if absent:
+        lines.append("")
+        if language == "en":
+            lines.append(f"(note: model output is missing expected section(s): {', '.join(absent)})")
+        else:
+            lines.append(f"（注：模型输出缺少预期的段落：{'、'.join(absent)}）")
+    return "\n".join(lines)

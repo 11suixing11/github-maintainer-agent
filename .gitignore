@@ -1,4 +1,5 @@
 state/
+reports/
 config.live.toml
 config.toml
 live.env

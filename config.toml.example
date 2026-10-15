@@ -1,0 +1,15 @@
+# 复制为 config.toml 后编辑（config.toml 已被 git 忽略）。
+# scan 命令不需要配置文件；watch 探针需要。
+
+[watch]
+# 轮询间隔（秒），最短 10
+interval_seconds = 60
+# 报告语言：zh（默认）/ en
+language = "zh"
+
+# 要监测的仓库，可以列多个
+[[repositories]]
+name = "OWNER/REPOSITORY"
+
+# [[repositories]]
+# name = "ANOTHER/REPO"
