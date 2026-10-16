@@ -55,7 +55,7 @@ def run_codex(
         command = [
             codex_binary,
             "exec",
-            "--ephemeral",
+            # no --ephemeral: chat-only gateways require codex 0.80.0, which lacks it
             "--sandbox",
             "read-only",
             "--skip-git-repo-check",
