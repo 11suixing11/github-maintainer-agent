@@ -1,147 +1,124 @@
-# github-maintainer-agent
+# PR Reader
 
-**在本地，读懂一个 PR 到底做了什么。**
+**从一句话开始，读懂每一个 Pull Request。**
 
-有些维护者不想让云端服务读取自己仓库的 PR——这基本等于告别所有托管式
-AI 审查工具，但不该逼你逐行手读每个 diff。本工具用 GitHub CLI 拉取 PR
-的元数据和 diff，交给你**自己的** Codex CLI（只读沙箱运行）去解释，
-最后把**最简单易懂的中文报告**递到你面前：
+[English](README.en.md) · [架构与限制](docs/architecture.md) · [参与开发](CONTRIBUTING.md) · [数据处理](SECURITY.md)
 
-- **一句话** —— 20-40 字说清这个 PR 是干嘛的
-- **这个 PR 做什么** —— 意图和整体效果
-- **改了哪里** —— 按语义区域归组，标注文件路径和行数
-- **新增了什么** —— 新增的能力、文件、依赖
+PR Reader 是一个由你自己运行的 GitHub PR 阅读工具。粘贴 PR 链接，先看到作者、文件、CI 和审查等事实，再用自己配置的 Codex CLI 获取通俗解释：这个 PR 做什么、改了哪里、新增了什么。
 
-它不发评论、不合并、不向 GitHub 写入任何内容；你的代码除了
-你自己在用的 AI，哪儿也不去。
+适合独立开发者和小项目维护者阅读不熟悉的改动、跟进外部贡献，也适合只想先搞清楚发生了什么的学习者。它帮助理解代码，不代替代码审查或测试。
 
-## 三种用法
+## 能做什么
 
-```bash
-# ① 按需点查：分析一个 PR，报告直接打印
-python -m pr_reader scan --repo OWNER/REPOSITORY --pr 42
+| 命令 | 用途 | 需要什么 |
+| --- | --- | --- |
+| inspect | 读取 PR 事实与文件清单，不调用 AI | GitHub CLI |
+| scan | 中文或英文解释，输出文本/JSON，可保存到收件箱 | GitHub CLI + Codex CLI |
+| watch | 监控新 PR 和新提交，自动更新报告与近期关闭状态 | GitHub CLI + Codex CLI |
+| serve | 搜索、筛选、阅读和下载本地已有报告 | 只需要本工具 |
+| doctor | 检查依赖版本和 GitHub 连接，不调用 AI | 检查现有环境 |
 
-# ② 自动值守：探针监测新 PR，出现就自动分析并归档（推荐配合 --serve）
-python -m pr_reader watch --serve
+运行时只依赖 Python 标准库，不需要应用账号、数据库或本地模型。自己的 GitHub 调用全部为读取，不发评论、不合并、不推送代码。
 
-# ③ 只读收件箱：翻看历史报告（watch 不在跑也能看）
-python -m pr_reader serve
-```
+## 安装
 
-## 自动值守是怎么工作的
+需要 Python 3.11+、[GitHub CLI](https://cli.github.com/)。AI 解释另外需要已配置好认证与模型服务的 [Codex CLI](https://developers.openai.com/codex/cli/)。
 
-```
-探针（默认每 60s 轮询一次，可配）
-  gh pr list --state open → 对比本地已见记录 → 发现新 PR
-        │
-        ▼
-三 agent 协同分析（每个新 PR 一条流水线，全自动）
-  ┌──────────────┐    ┌──────────────┐
-  │ 意图 agent     │    │ 改动 agent     │  并行
-  │ 标题/正文/审查  │    │ 文件清单/diff  │
-  └──────┬───────┘    └──────┬───────┘
-         └────────┬─────────┘
-                  ▼
-          ┌──────────────┐
-          │ 转译 agent     │  综合两个视角，输出大白话
-          └──────┬───────┘
-                 ▼
-报告落盘 reports/ + 收件箱呈现（一句话 + 三段）
-```
+从源码安装独立命令（推荐使用 uv）：
 
-- 报告永久归档在 `reports/<仓库>/<PR号>.md`，PR 被合并/关闭后自动标注状态
-- 收件箱（http://127.0.0.1:8787）：像邮箱一样翻已分析的 PR，状态徽章过滤，点开看全文
-- 每轮最多分析 2 个新 PR（`--max-per-cycle` 可调），防止突发烧配额
+~~~powershell
+git clone https://github.com/11suixing11/github-maintainer-agent.git
+cd github-maintainer-agent
+uv tool install .
+pr-reader --version
+~~~
 
-## 环境要求
+没有 uv 时，可以在虚拟环境中执行 python -m pip install .。也可以直接在源码目录运行 python -m pr_reader。该项目尚未发布到 PyPI，不要使用假定存在的 PyPI 安装命令。
 
-- Python 3.11+（watch 需要；scan 只需 3.10+）
-- [GitHub CLI](https://cli.github.com/) 已安装并登录（`gh auth login`）
-- [Codex CLI](https://developers.openai.com/codex/cli/) 在 PATH 上
+已有 gh/Codex 登录可以直接复用；首次使用 GitHub CLI 时先运行 gh auth login。不需要为本工具生成新 token，也无需改动模型服务配置。
 
-工具本身只依赖 Python 标准库。
+~~~powershell
+pr-reader doctor
+pr-reader inspect https://github.com/11suixing11/mindnotes-pro/pull/201
+~~~
 
-## 配置（watch 需要，scan 不需要）
+doctor 不发起付费模型调用，也不能证明模型连接可用。只有 scan/watch 会调用 AI。
 
-```bash
-cp config.toml.example config.toml
-```
+## 读一个 PR
 
-```toml
+~~~powershell
+pr-reader scan https://github.com/11suixing11/mindnotes-pro/pull/201
+pr-reader scan --repo 11suixing11/mindnotes-pro --pr 201 --lang en
+~~~
+
+输出包含工具计算的事实头、GitHub 来源链接、元数据中的 HEAD，以及模型生成的一句话和三段解释。文件路径和增删行数直接提供给最后的汇总阶段。
+
+默认仅分析前 3000 行 diff。超出预算或某位分析员失败时，工具会附上范围提示，JSON 的 warnings 也会记录，不依赖模型自己承认遗漏。
+
+~~~powershell
+pr-reader scan https://github.com/11suixing11/mindnotes-pro/pull/201 --max-diff-lines 1000 --timeout 120
+~~~
+
+正常分析一个 PR 会调用三个 Codex 阶段，前两个并行，最后一个汇总。费用与额度取决于你现有的模型服务。可选 --model 和 --effort 覆盖本次参数；默认沿用 Codex 配置。
+
+## 导出与归档
+
+~~~powershell
+pr-reader inspect https://github.com/11suixing11/mindnotes-pro/pull/201 --format json --output facts.json
+pr-reader scan https://github.com/11suixing11/mindnotes-pro/pull/201 --format json --output analysis.json
+pr-reader scan https://github.com/11suixing11/mindnotes-pro/pull/201 --archive --root ./inbox
+pr-reader serve --root ./inbox
+~~~
+
+打开 http://127.0.0.1:8787，即可按状态、仓库或关键词找报告，查看原始 PR、下载报告。页面支持手机和系统深色主题，阅读不会再次调用 AI。
+
+--output 使用 UTF-8 写文件，省略时写到标准输出；诊断写到标准错误。JSON 的 schemaVersion 为 1.0，GitHub 原始 metadata 与模型 analysis 分开保存；inspect 的 analysis 为 null。JSON 可能包含 PR 正文与审查内容，分享前请确认没有私有信息。
+
+归档写到数据目录的 reports/OWNER/REPOSITORY/NUMBER.md，索引位于 state/state.json。一个数据目录保持一个写入进程，serve 可以同时读取。
+
+## 持续跟进仓库
+
+在源码目录复制配置：
+
+~~~powershell
+Copy-Item config.toml.example config.toml
+~~~
+
+Linux/macOS 使用 cp config.toml.example config.toml。配置示例：
+
+~~~toml
 [watch]
-interval_seconds = 60   # 轮询间隔
-language = "zh"         # 报告语言（en 可切英文）
+interval_seconds = 60
+language = "zh"
 
 [[repositories]]
-name = "OWNER/REPOSITORY"   # 可列多个仓库
+name = "11suixing11/mindnotes-pro"
+~~~
 
-```
+~~~powershell
+pr-reader watch --config config.toml --root ./inbox --serve
+pr-reader watch --config config.toml --root ./inbox --once
+~~~
 
-## scan 参数
+watch 在 PR 有新提交时按 head SHA 更新报告。默认每轮跨所有仓库最多尝试 2 个 PR，失败尝试也占预算；可用 --max-per-cycle 调整。每完成一份报告即保存索引；Ctrl+C 后可重启继续。--once 适合手动同步或计划任务，存在分析/开放列表读取错误时返回非零状态。
 
-| 参数 | 含义 | 默认 |
-|---|---|---|
-| `--repo`, `-R` | PR 所在仓库，`OWNER/REPOSITORY` | 必填 |
-| `--pr` | PR 编号 | 必填 |
-| `--lang` | 报告语言：`zh` / `en` | `zh` |
-| `--model` | `codex exec` 使用的模型 | Codex CLI 默认模型 |
-| `--timeout` | 单个 agent 超时秒数 | 300 |
-| `--max-diff-lines` | diff 行数预算，超出截断并标注 | 3000 |
+## 数据与边界
 
-## 示例
+- 本地的是运行流程、索引和收件箱。AI 仍使用你配置的服务，可能把 PR 内容发到远端 API；这不是离线 AI。
+- inspect 不调用模型；serve 只读本机文件。应用没有自建遥测服务。
+- Codex 在临时目录使用只读沙箱，并去掉显式 GitHub token 环境变量。但它沿用你的 Codex 配置，本地凭据、MCP、插件或钩子并未被完整隔离。详见 [SECURITY.md](SECURITY.md)。
+- 支持 github.com；每轮每仓库读取至多 100 个开放 PR 和最近 15 个关闭 PR。正文、审查或 CI 单独变化不会触发重新分析，可手动 scan 刷新。
+- 元数据与 diff 不是事务性快照，报告不能作为严格绑定某个提交的安全审计证据。
 
-```text
-$ python -m pr_reader scan --repo cli/cli --pr 14679
+## 开发与支持
 
-PR #14679《Reject terminal stdin for `gh auth login --with-token`》由 BagToad 提交（草稿）
-  +12 -11 · 2 个文件 · 依赖 PR：否 · CI：18 个通过 · 审查：1 条（REVIEW_REQUIRED）
+~~~powershell
+uv venv .venv
+uv pip install --python .venv/Scripts/python.exe -e ".[dev]"
+./.venv/Scripts/python.exe -m pytest -q
+./.venv/Scripts/python.exe -m build
+~~~
 
-一句话：`--with-token` 不再接受终端直接输入，改为必须用重定向，避免 token 显示在屏幕上。
+非 Windows 环境使用 .venv/bin/python；也可激活虚拟环境后执行对应 python 命令。测试不需要 GitHub 或模型认证。CI 配置覆盖 Windows、Linux、macOS 的 Python 3.11/3.14；具体运行结果以仓库 Actions 为准。
 
-这个 PR 做什么
-
-`gh auth login --with-token` 现在会先检查标准输入是否为终端；如果是，则立即报错并提示使用重定向或交互式 `gh auth login`。这样可避免命令因等待终端 EOF 而看起来卡住，也避免粘贴的 token 直接显示在屏幕上。相关测试改为校验该错误及其完整提示文本。
-
-改了哪里
-
-登录命令输入处理：`pkg/cmd/auth/login/login.go` (+5 -0)；在读取 token 前检测 `opts.IO.IsStdinTTY()`，终端输入时返回 `FlagErrorf`，并提示非交互式重定向用法及交互式登录方式。
-
-登录命令测试：`pkg/cmd/auth/login/login_test.go` (+7 -11)；TTY 场景改为预期报错，测试表增加 `errMsg`，并使用精确错误文本校验，同时补充 `--web` 与 `--with-token` 冲突场景的错误文本。
-
-新增了什么
-
-新增终端 stdin 检测、对应的错误提示及回归测试；未新增文件或依赖。
-```
-
-报告第一行是工具本地计算的**事实头行**（作者、规模、CI 汇总、审查状态、
-依赖 bot 识别），全部可验证；"一句话"和三段文本才来自模型。
-
-超大 PR 会在 diff 行数预算处截断并在报告中声明；完整文件清单仍会列出。
-
-> Windows 提示：中文输出若显示乱码，用 `python -X utf8 -m pr_reader ...`
-> 运行，或设置环境变量 `PYTHONUTF8=1`。
-
-## 隐私与信任边界
-
-- **只读。** 工具只调用 `gh pr list/view/diff`，没有任何向 GitHub 写入
-  的路径——不发评论、不合并、不打标签。
-- **凭证是你自己的。** 认证走你现有的 `gh` 登录态，工具不持有令牌。
-  Codex 工作进程运行在剥离了 `GH_TOKEN` / `GITHUB_TOKEN` 的环境中，
-  且处于只读沙箱。
-- **不可信输入处理。** PR 标题、正文、审查意见和 diff 在每个 agent 的
-  提示词中全部标记为不可信数据，模型被明确要求不执行其中出现的任何
-  指令。
-- **无遥测。** 工具不向任何地方上报；state 和报告只存在你本机。
-
-## 开发
-
-```bash
-python -m pytest tests/ -q
-```
-
-## 路线图
-
-- 已分析的 PR 有新提交（head SHA 变化）时自动重新分析
-- `scan --all` / 批量回填
-- 本地检出上下文模式（`-C`），让模型能读到 diff 周边的代码
-- 配置里的通知渠道（如 webhook 推送到手机）
+问题与功能请求请提交 [Issue](https://github.com/11suixing11/github-maintainer-agent/issues)。许可证：[MIT](LICENSE)。本项目由 11suixing11 维护，与 GitHub 或 OpenAI 没有官方从属关系。

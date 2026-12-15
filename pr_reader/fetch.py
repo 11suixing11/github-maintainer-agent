@@ -13,10 +13,16 @@ import subprocess
 from typing import Any, Callable
 
 from . import PrReaderError
+from .targets import validate_repository
 
 VIEW_FIELDS = ",".join(
     [
         "number",
+        "url",
+        "headRefOid",
+        "baseRefName",
+        "headRefName",
+        "updatedAt",
         "title",
         "body",
         "author",
@@ -87,6 +93,9 @@ def fetch_pull_request(
     runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
 ) -> dict[str, Any]:
     """Return the gh pr view JSON shape for one pull request."""
+    repository = validate_repository(repository)
+    if number <= 0:
+        raise PrReaderError("PR number must be positive")
     if runner is None:
         runner = run_command
     command = ["gh", "pr", "view", "-R", repository, str(number), "--json", VIEW_FIELDS]
@@ -108,6 +117,9 @@ def fetch_diff(
     runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
 ) -> str:
     """Return the unified diff text for one pull request."""
+    repository = validate_repository(repository)
+    if number <= 0:
+        raise PrReaderError("PR number must be positive")
     if runner is None:
         runner = run_command
     command = ["gh", "pr", "diff", "-R", repository, str(number)]
@@ -117,7 +129,7 @@ def fetch_diff(
     return completed.stdout
 
 
-LIST_FIELDS = "number,title,author,updatedAt,isDraft,headRefOid"
+LIST_FIELDS = "number,title,author,updatedAt,isDraft,headRefOid,state"
 
 
 def list_prs(
@@ -127,6 +139,9 @@ def list_prs(
     runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
 ) -> list[dict[str, Any]]:
     """List pull requests in a given state (open/closed/merged/all)."""
+    repository = validate_repository(repository)
+    if limit <= 0:
+        raise PrReaderError("PR list limit must be positive")
     if runner is None:
         runner = run_command
     command = ["gh", "pr", "list", "-R", repository, "--state", state, "--limit", str(limit), "--json", LIST_FIELDS]

@@ -153,3 +153,18 @@ def test_list_prs_error_passthrough():
 
     with pytest.raises(PrReaderError, match="could not determine"):
         list_open_prs("a/b", runner=runner)
+
+
+@pytest.mark.parametrize("interval", ["true", "10.5", "'60'"])
+def test_config_does_not_silently_coerce_invalid_interval(tmp_path, interval):
+    path = _write_config(tmp_path, f"[watch]\ninterval_seconds = {interval}\n[[repositories]]\nname = 'a/b'\n")
+    with pytest.raises(PrReaderError, match="integer"):
+        load_watch_config(path)
+
+
+def test_future_state_version_is_not_overwritten(tmp_path):
+    path = state_path(tmp_path)
+    path.parent.mkdir(parents=True)
+    path.write_text('{"version": 99}', encoding="utf-8")
+    with pytest.raises(PrReaderError, match="unsupported state version"):
+        load_state(tmp_path)

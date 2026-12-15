@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "github-maintainer-agent"
+version = "0.3.0"
+description = "Read-only GitHub pull request explanations with your configured Codex CLI"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "11suixing11"}]
+dependencies = []
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Software Development",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8,<10", "build>=1.2,<2"]
+
+[project.scripts]
+pr-reader = "pr_reader.cli:main"
+
+[project.urls]
+Repository = "https://github.com/11suixing11/github-maintainer-agent"
+Issues = "https://github.com/11suixing11/github-maintainer-agent/issues"
+
+[tool.setuptools.packages.find]
+include = ["pr_reader*"]
+
+[tool.setuptools.package-data]
+pr_reader = ["static/*.html", "static/*.css", "static/*.js"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

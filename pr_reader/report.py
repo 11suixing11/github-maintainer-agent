@@ -109,11 +109,23 @@ def missing_sections(report: str, language: str = "zh") -> list[str]:
     return [heading for heading in expected_headings(language) if heading not in upper]
 
 
-def render_report(pr: dict[str, Any], model_report: str, language: str = "zh") -> str:
+def render_report(
+    pr: dict[str, Any], model_report: str, language: str = "zh",
+    warnings: list[str] | None = None,
+) -> str:
     """Full terminal output: factual header, model sections, sanity notes."""
     lines = factual_header(pr, language)
     lines.append("")
+    if pr.get("url"):
+        lines.append(str(pr["url"]))
+    if pr.get("headRefOid"):
+        lines.append(f"HEAD: {pr['headRefOid']}")
+    if pr.get("url") or pr.get("headRefOid"):
+        lines.append("")
     lines.append(model_report)
+    if warnings:
+        lines.append("")
+        lines.extend(f"! {warning}" for warning in warnings)
     absent = missing_sections(model_report, language)
     if absent:
         lines.append("")
@@ -147,21 +159,11 @@ def render_archive_report(
     model_report: str,
     language: str = "zh",
     status: str = "open",
+    warnings: list[str] | None = None,
 ) -> str:
     """Report format for archived files: status line plus factual header."""
     if language == "en":
         status_line = f"status: {render_status_badge(status, 'en')}"
     else:
         status_line = f"状态：{render_status_badge(status, 'zh')}"
-    lines = [status_line, ""]
-    lines.extend(factual_header(pr, language))
-    lines.append("")
-    lines.append(model_report)
-    absent = missing_sections(model_report, language)
-    if absent:
-        lines.append("")
-        if language == "en":
-            lines.append(f"(note: model output is missing expected section(s): {', '.join(absent)})")
-        else:
-            lines.append(f"（注：模型输出缺少预期的段落：{'、'.join(absent)}）")
-    return "\n".join(lines)
+    return status_line + "\n\n" + render_report(pr, model_report, language, warnings)

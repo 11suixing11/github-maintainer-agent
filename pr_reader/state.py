@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from . import PrReaderError
+from .storage import atomic_write
 
 STATE_VERSION = 1
 
@@ -36,6 +37,8 @@ def load_state(root: Path) -> dict[str, Any]:
         raise PrReaderError(f"cannot read state file {path}: {exc}") from exc
     if not isinstance(value, dict):
         raise PrReaderError(f"state file {path} is corrupt")
+    if value.get("version", STATE_VERSION) != STATE_VERSION:
+        raise PrReaderError(f"unsupported state version in {path}")
     state = default_state()
     state["seen"] = value.get("seen") if isinstance(value.get("seen"), dict) else {}
     state["reports"] = value.get("reports") if isinstance(value.get("reports"), dict) else {}
@@ -44,12 +47,9 @@ def load_state(root: Path) -> dict[str, Any]:
 
 def save_state(root: Path, state: dict[str, Any]) -> None:
     path = state_path(root)
-    path.parent.mkdir(parents=True, exist_ok=True)
     state["version"] = STATE_VERSION
     payload = json.dumps(state, ensure_ascii=False, indent=2)
-    tmp_path = path.with_suffix(".json.tmp")
-    tmp_path.write_text(payload + "\n", encoding="utf-8")
-    tmp_path.replace(path)
+    atomic_write(path, payload + "\n")
 
 
 def seen_prs(state: dict[str, Any], repository: str) -> set[int]:
@@ -64,15 +64,7 @@ def seen_prs(state: dict[str, Any], repository: str) -> set[int]:
 
 
 def mark_seen(state: dict[str, Any], repository: str, numbers: list[int]) -> None:
-    current = seen_prs(state, repository)
-    current.update(numbers)
-    existing = state["seen"].get(repository) or []
-    known = set()
-    for value in existing:
-        try:
-            known.add(int(value))
-        except (TypeError, ValueError):
-            continue
+    known = seen_prs(state, repository)
     known.update(numbers)
     state["seen"][repository] = sorted(known)
 
@@ -92,6 +84,9 @@ def upsert_report(
     report_path: str,
     status: str = "open",
     draft: bool = False,
+    head_sha: str = "",
+    language: str = "zh",
+    warnings: list[str] | None = None,
 ) -> None:
     state["reports"][report_key(repository, number)] = {
         "repository": repository,
@@ -102,13 +97,17 @@ def upsert_report(
         "report_path": report_path,
         "status": status,
         "draft": draft,
+        "head_sha": head_sha,
+        "language": language,
+        "warnings": warnings or [],
+        "url": f"https://github.com/{repository}/pull/{number}",
         "analyzed_at": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
 
 
 def set_report_status(state: dict[str, Any], repository: str, number: int, status: str) -> bool:
     entry = state["reports"].get(report_key(repository, number))
-    if not entry:
+    if not entry or entry.get("status") == status:
         return False
     entry["status"] = status
     return True
@@ -116,5 +115,5 @@ def set_report_status(state: dict[str, Any], repository: str, number: int, statu
 
 def report_entries(state: dict[str, Any]) -> list[dict[str, Any]]:
     entries = [entry for entry in state["reports"].values() if isinstance(entry, dict)]
-    entries.sort(key=lambda entry: (str(entry.get("repository")), int(entry.get("number") or 0)), reverse=True)
+    entries.sort(key=lambda entry: (str(entry.get("analyzed_at") or ""), str(entry.get("repository")), int(entry.get("number") or 0)), reverse=True)
     return entries

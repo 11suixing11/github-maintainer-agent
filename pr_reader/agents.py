@@ -15,6 +15,7 @@ so a partial network hiccup degrades the report instead of losing it.
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import sys
 from typing import Any, Callable
 
 from . import PrReaderError
@@ -25,6 +26,7 @@ from .prompt import (
     build_intent_prompt,
     build_simplify_prompt,
     extract_one_liner,
+    truncate_diff,
 )
 
 
@@ -43,7 +45,7 @@ def _safe_run(
             return runner(label, prompt)
         return run_codex(prompt, model=model, effort=effort, timeout=timeout)
     except PrReaderError as exc:
-        print(f"warning: {label} agent failed ({exc}); continuing without it", flush=True)
+        print(f"warning: {label} agent failed ({exc}); continuing without it", file=sys.stderr, flush=True)
         return ""
 
 
@@ -80,9 +82,27 @@ def run_pipeline(
     if not report:
         raise PrReaderError("simplifier agent failed; no report could be produced")
 
+    warnings = []
+    if truncate_diff(diff, max_diff_lines)[1]:
+        warnings.append(
+            f"Diff truncated after {max_diff_lines} lines; analysis is incomplete."
+            if language == "en" else f"Diff 仅分析前 {max_diff_lines} 行，报告未覆盖全部改动。"
+        )
+    if int(pr.get("changedFiles") or 0) > len(pr.get("files") or []):
+        warnings.append(
+            "GitHub returned an incomplete file list."
+            if language == "en" else "GitHub 返回的文件清单不完整。"
+        )
+    for label, analysis in (("intent", intent_analysis), ("changes", changes_analysis)):
+        if not analysis:
+            warnings.append(
+                f"The {label} analyst was unavailable; this is a partial report."
+                if language == "en" else f"{label} 分析未成功，本报告仅依据另一位分析员的结果。"
+            )
     return {
         "report": report.strip(),
         "one_liner": extract_one_liner(report, language),
         "intent_analysis": intent_analysis.strip(),
         "changes_analysis": changes_analysis.strip(),
+        "warnings": warnings,
     }

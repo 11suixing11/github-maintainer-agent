@@ -14,11 +14,10 @@ def test_parser_requires_subcommand():
         cli.build_parser().parse_args([])
 
 
-def test_scan_requires_repo_and_pr():
-    with pytest.raises(SystemExit):
-        cli.build_parser().parse_args(["scan"])
-    with pytest.raises(SystemExit):
-        cli.build_parser().parse_args(["scan", "--repo", "a/b"])
+def test_scan_requires_target(capsys):
+    assert cli.main(["scan"]) == 1
+    assert cli.main(["scan", "--repo", "a/b"]) == 1
+    assert "--repo" in capsys.readouterr().err
 
 
 def test_scan_rejects_bad_repository_format(capsys):

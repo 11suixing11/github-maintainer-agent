@@ -1,0 +1,7 @@
+include README.en.md
+include config.toml.example
+include CHANGELOG.md CONTRIBUTING.md SECURITY.md
+recursive-include docs *.md
+prune docs/qa
+recursive-include scripts *.py
+recursive-include tests *.py

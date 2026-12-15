@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import PrReaderError
+from .targets import validate_repository
 
 DEFAULT_CONFIG_NAME = "config.toml"
 DEFAULT_INTERVAL_SECONDS = 60
@@ -63,10 +64,9 @@ def load_watch_config(path: Path) -> WatchConfig:
     if config.language not in ("zh", "en"):
         raise PrReaderError(f"unsupported watch.language in {path}: {config.language}")
     interval = watch.get("interval_seconds", config.interval_seconds)
-    try:
-        config.interval_seconds = int(interval)
-    except (TypeError, ValueError) as exc:
-        raise PrReaderError(f"watch.interval_seconds must be an integer in {path}") from exc
+    if not isinstance(interval, int) or isinstance(interval, bool):
+        raise PrReaderError(f"watch.interval_seconds must be an integer in {path}")
+    config.interval_seconds = interval
     if config.interval_seconds < 10:
         raise PrReaderError(f"watch.interval_seconds must be >= 10 (got {config.interval_seconds})")
 
@@ -78,9 +78,7 @@ def load_watch_config(path: Path) -> WatchConfig:
             name = str(entry.get("name") or "").strip()
         else:
             name = str(entry).strip()
-        if not name or "/" not in name:
-            raise PrReaderError(f"repository entries in {path} must look like OWNER/REPOSITORY")
-        config.repositories.append(name)
+        config.repositories.append(validate_repository(name))
     if not config.repositories:
         raise PrReaderError(f"no [[repositories]] entries in {path}; watch has nothing to monitor")
     return config

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>PR 收件箱 · PR Reader</title>
+  <link rel="stylesheet" href="/static/inbox.css">
+  <script src="/static/inbox.js" defer></script>
+</head>
+<body>
+  <main class="workspace">
+    <header class="masthead">
+      <div class="brand"><span class="mark" aria-hidden="true">↗</span><span>PR Reader</span><span class="local">本地收件箱</span></div>
+      <button id="refresh" type="button" class="secondary">刷新报告</button>
+    </header>
+    <section class="intro" aria-labelledby="page-title">
+      <p class="eyebrow">YOUR REPOSITORIES, IN PLAIN WORDS</p>
+      <h1 id="page-title">每次改动，都有来龙去脉。</h1>
+      <p class="lede">从一句话开始，读懂每一个 Pull Request。</p>
+    </section>
+    <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+    <section id="list-view" aria-label="报告列表">
+      <div class="filters">
+        <div id="status-filters" class="status-filters" aria-label="按状态筛选"></div>
+        <div class="search-row">
+          <label class="search-label"><span class="sr-only">搜索标题、仓库、作者或摘要</span><input id="search" type="search" placeholder="搜索标题、仓库或作者…" autocomplete="off"></label>
+          <label class="repo-label"><span class="sr-only">筛选仓库</span><select id="repository"><option value="">全部仓库</option></select></label>
+        </div>
+      </div>
+      <div class="list-caption"><span id="count" aria-live="polite">正在读取报告…</span><span>按最近分析时间排序</span></div>
+      <div id="reports" class="reports"></div>
+      <div id="empty" class="empty" hidden><span class="empty-mark" aria-hidden="true">↗</span><h2 id="empty-title">还没有报告</h2><p id="empty-detail"></p><code id="empty-command">pr-reader scan &lt;PR URL&gt; --archive</code></div>
+    </section>
+    <section id="detail-view" aria-label="报告详情" hidden>
+      <div class="detail-actions"><button id="back" type="button" class="secondary">← 返回列表</button><div class="detail-links"><a id="source" target="_blank" rel="noopener noreferrer">在 GitHub 查看 ↗</a><button id="download" type="button" class="secondary">下载报告</button></div></div>
+      <h2 id="detail-title" tabindex="-1"></h2>
+      <p id="detail-meta" class="detail-meta"></p>
+      <pre id="report-text" class="report-text"></pre>
+    </section>
+    <footer><span>只读 · 数据保存在本机</span><span id="updated">报告阅读不会调用 AI</span></footer>
+    <noscript><p>请启用 JavaScript，或直接阅读数据目录 reports/ 中的报告文件。</p></noscript>
+  </main>
+</body>
+</html>

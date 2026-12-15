@@ -7,7 +7,7 @@ one, archiving plain-language reports and serving a local web inbox.
 Everything is read-only toward GitHub.
 """
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 
 class PrReaderError(Exception):

@@ -9,3 +9,11 @@ output/playwright/
 *.pyc
 __pycache__/
 .pytest_cache/
+.venv/
+dist/
+build/
+*.egg-info/
+.env
+.env.*
+*.log
+docs/qa/

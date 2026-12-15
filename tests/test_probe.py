@@ -176,7 +176,7 @@ def test_analyze_one_writes_report_and_index(tmp_path):
     assert entry["status"] == "open"
     assert entry["repository"] == "OWNER/REPO"
 
-    expected_path = tmp_path / "reports" / "OWNER-REPO" / "42.md"
+    expected_path = tmp_path / "reports" / "OWNER" / "REPO" / "42.md"
     assert expected_path.exists()
     content = expected_path.read_text(encoding="utf-8")
     assert content.startswith("状态：开放中")
@@ -184,7 +184,7 @@ def test_analyze_one_writes_report_and_index(tmp_path):
     assert "一句话：加了离线同步。" in content
 
     # Index references the archived file with forward slashes.
-    assert entry["report_path"] == "reports/OWNER-REPO/42.md"
+    assert entry["report_path"] == "reports/OWNER/REPO/42.md"
 
     save_state(tmp_path, state)
     loaded = load_state(tmp_path)
@@ -201,5 +201,6 @@ def test_analyze_one_raises_on_missing_pr(tmp_path):
         analyze_one(tmp_path, default_state(), "a/b", 99, "zh", fetch_runner=fetch_runner)
 
 
-def test_report_dir_slugs_repository(tmp_path):
-    assert report_dir(tmp_path, "owner/repo") == tmp_path / "reports" / "owner-repo"
+def test_report_dir_avoids_repository_name_collisions(tmp_path):
+    assert report_dir(tmp_path, "owner/repo") == tmp_path / "reports" / "owner" / "repo"
+    assert report_dir(tmp_path, "owner-a/repo") != report_dir(tmp_path, "owner/a-repo")

@@ -100,3 +100,46 @@ def test_unknown_path_is_404(server_url):
     except urllib.error.HTTPError as exc:
         raised = exc.code == 404
     assert raised
+
+
+@pytest.mark.parametrize("path,content_type", [("/static/inbox.js", "text/javascript"), ("/static/inbox.css", "text/css")])
+def test_static_resources_are_bundled(server_url, path, content_type):
+    with urllib.request.urlopen(server_url + path, timeout=10) as response:
+        assert response.status == 200
+        assert response.headers["Content-Type"].startswith(content_type)
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.headers["X-Content-Type-Options"] == "nosniff"
+        assert "script-src 'self'" in response.headers["Content-Security-Policy"]
+
+
+@pytest.mark.parametrize("headers", [
+    {"Host": "attacker.example"}, {"Origin": "https://attacker.example"},
+    {"Origin": "null"}, {"Sec-Fetch-Site": "cross-site"},
+])
+def test_inbox_rejects_cross_origin_access(server_url, headers):
+    request = urllib.request.Request(server_url + "/api/prs", headers=headers)
+    with pytest.raises(urllib.error.HTTPError) as captured:
+        urllib.request.urlopen(request, timeout=10)
+    assert captured.value.code == 403
+
+
+def test_report_index_cannot_escape_reports_directory(server_url, inbox_root):
+    from pr_reader.state import load_state
+
+    private_path = inbox_root / "private.txt"
+    private_path.write_text("must not be returned", encoding="utf-8")
+    state = load_state(inbox_root)
+    state["reports"]["a/b#1"]["report_path"] = "private.txt"
+    save_state(inbox_root, state)
+    with pytest.raises(urllib.error.HTTPError) as captured:
+        _get(server_url + "/api/report?repo=a/b&pr=1")
+    assert captured.value.code == 403
+    assert "must not be returned" not in captured.value.read().decode("utf-8")
+
+
+def test_corrupt_state_returns_actionable_json(server_url, inbox_root):
+    (inbox_root / "state" / "state.json").write_text("broken json", encoding="utf-8")
+    with pytest.raises(urllib.error.HTTPError) as captured:
+        _get(server_url + "/api/prs")
+    assert captured.value.code == 500
+    assert json.loads(captured.value.read())["ok"] is False

@@ -1,8 +1,9 @@
 """Run the Codex CLI as a read-only comprehension worker.
 
 The worker receives only the assembled prompt on stdin. It runs in a
-read-only sandbox inside a throwaway directory, inherits no GitHub
-credentials, and its final message is the report.
+read-only sandbox inside a throwaway directory. Explicit GitHub token
+environment variables are removed; the user's Codex configuration is
+retained and may still expose other tools or local credentials.
 """
 
 from __future__ import annotations
@@ -32,9 +33,9 @@ def require_codex(codex_binary: str = "codex") -> None:
 
 
 def worker_environment() -> dict[str, str]:
-    """Keep the worker from inheriting any GitHub write credential."""
+    """Remove explicit GitHub token variables; retain the user's AI configuration."""
     environment = os.environ.copy()
-    for name in ("GH_TOKEN", "GITHUB_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GITHUB_API_TOKEN"):
+    for name in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GITHUB_API_TOKEN"):
         environment.pop(name, None)
     environment["GIT_TERMINAL_PROMPT"] = "0"
     return environment
@@ -50,6 +51,8 @@ def run_codex(
     runner: Callable[..., subprocess.CompletedProcess[str]] = run_command,
 ) -> str:
     """Send the prompt to codex exec and return its final report text."""
+    if timeout <= 0:
+        raise PrReaderError("timeout must be positive")
     with tempfile.TemporaryDirectory(prefix="pr-reader-") as scratch:
         output_path = Path(scratch) / "report.txt"
         command = [

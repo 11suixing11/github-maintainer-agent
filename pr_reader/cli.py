@@ -1,11 +1,4 @@
-"""Command line entry point.
-
-    python -m pr_reader scan  --repo OWNER/REPOSITORY --pr N   # 按需分析一个 PR
-    python -m pr_reader watch  [--config config.toml]           # 探针：自动监测新 PR
-    python -m pr_reader serve                                   # 本地收件箱（只读）
-
-Read-only: the tool never writes to GitHub.
-"""
+"""Read-only GitHub inspection, AI explanations, and a local report inbox."""
 
 from __future__ import annotations
 
@@ -16,126 +9,153 @@ from typing import Sequence
 
 from . import PrReaderError, __version__
 from .agents import run_pipeline
+from .archive import archive_analysis
 from .codex import DEFAULT_TIMEOUT_SECONDS, require_codex
 from .fetch import fetch_diff, fetch_pull_request, require_gh
+from .output import emit_output, render_inspection, report_payload
 from .prompt import MAX_DIFF_LINES, SUPPORTED_LANGUAGES
 from .report import render_report
+from .state import load_state, save_state
+from .targets import resolve_target
 
 DEFAULT_INBOX_PORT = 8787
 
 
+def add_output_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--format", choices=("text", "json"), default="text", help="输出格式（默认 text）")
+    parser.add_argument("--output", "-o", help="写入文件；省略或 - 表示标准输出")
+
+
+def add_analysis_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--model", help="使用的模型；默认沿用 Codex CLI 配置")
+    parser.add_argument("--effort", choices=("minimal", "low", "medium", "high", "xhigh"), help="模型支持的推理强度")
+    parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_SECONDS, help="单个分析阶段的超时秒数（默认 300）")
+    parser.add_argument("--max-diff-lines", type=int, default=MAX_DIFF_LINES, help="分析的 diff 行数上限（默认 3000）")
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="pr_reader",
-        description="在本地读懂一个 PR 到底做了什么（只读，不向 GitHub 写入任何内容）。",
-    )
-    parser.add_argument("--version", action="version", version=f"pr_reader {__version__}")
+    parser = argparse.ArgumentParser(prog="pr-reader", description="读懂 GitHub PR；读取事实、生成解释并保存到本地收件箱。")
+    parser.add_argument("--version", action="version", version=f"pr-reader {__version__}")
     subparsers = parser.add_subparsers(dest="command", required=True)
+    for command, help_text in (("scan", "用 AI 解释一个 PR"), ("inspect", "仅读取 GitHub 事实，不调用 AI")):
+        subparser = subparsers.add_parser(command, help=help_text)
+        subparser.add_argument("url", nargs="?", help="https://github.com/OWNER/REPOSITORY/pull/NUMBER")
+        subparser.add_argument("--repo", "-R", help="PR 所在仓库，格式 OWNER/REPOSITORY")
+        subparser.add_argument("--pr", type=int, help="PR 编号；与 --repo 一起使用")
+        subparser.add_argument("--lang", choices=SUPPORTED_LANGUAGES, default="zh", help="报告语言（默认 zh）")
+        add_output_arguments(subparser)
+        if command == "scan":
+            add_analysis_arguments(subparser)
+            subparser.add_argument("--archive", action="store_true", help="将报告保存到本地收件箱")
+            subparser.add_argument("--root", default=".", help="本地收件箱的数据目录（默认当前目录）")
 
-    scan = subparsers.add_parser("scan", help="按需分析一个 PR，输出理解报告")
-    scan.add_argument("--repo", "-R", required=True, help="PR 所在的仓库，格式 OWNER/REPOSITORY")
-    scan.add_argument("--pr", required=True, type=int, help="PR 编号")
-    scan.add_argument("--lang", choices=SUPPORTED_LANGUAGES, default="zh", help="报告语言（默认 zh）")
-    scan.add_argument("--model", default=None, help="codex exec 使用的模型（默认用你 Codex CLI 的默认模型）")
-    scan.add_argument(
-        "--effort", default=None, help="推理强度，如 low / medium / high / xhigh（默认用你 Codex CLI 的默认设置）"
-    )
-    scan.add_argument(
-        "--timeout",
-        type=int,
-        default=DEFAULT_TIMEOUT_SECONDS,
-        help=f"单个 agent 的超时秒数（默认 {DEFAULT_TIMEOUT_SECONDS}）",
-    )
-    scan.add_argument("--max-diff-lines", type=int, default=MAX_DIFF_LINES, help=f"diff 行数预算（默认 {MAX_DIFF_LINES}）")
-
-    watch = subparsers.add_parser("watch", help="探针：自动监测新 PR 并分析")
-    watch.add_argument("--config", default="config.toml", help="配置文件路径（默认 config.toml）")
-    watch.add_argument("--interval", type=int, default=None, help="覆盖配置里的轮询间隔秒数")
-    watch.add_argument("--max-per-cycle", type=int, default=2, help="每轮最多分析的新 PR 数（默认 2）")
-    watch.add_argument("--model", default=None, help="codex exec 使用的模型（默认用你 Codex CLI 的默认模型）")
-    watch.add_argument("--effort", default=None, help="推理强度，如 low / medium / high / xhigh")
-    watch.add_argument(
-        "--timeout",
-        type=int,
-        default=DEFAULT_TIMEOUT_SECONDS,
-        help=f"单个 agent 的超时秒数（默认 {DEFAULT_TIMEOUT_SECONDS}）",
-    )
+    watch = subparsers.add_parser("watch", help="监控新 PR 与新提交，自动更新本地报告")
+    watch.add_argument("--config", default="config.toml", help="TOML 配置路径（默认 config.toml）")
+    watch.add_argument("--interval", type=int, help="轮询间隔秒数，至少 10")
+    watch.add_argument("--max-per-cycle", type=int, default=2, help="每轮跨全部仓库最多分析的 PR 数（默认 2）")
+    add_analysis_arguments(watch)
+    watch.add_argument("--once", action="store_true", help="只执行一轮，适合手动同步或计划任务")
     watch.add_argument("--serve", action="store_true", help="同时启动本地网页收件箱")
     watch.add_argument("--port", type=int, default=DEFAULT_INBOX_PORT, help="收件箱端口（默认 8787）")
-    watch.add_argument("--root", default=".", help="state 与 reports 的根目录（默认当前目录）")
+    watch.add_argument("--root", default=".", help="本地收件箱的数据目录（默认当前目录）")
 
-    serve = subparsers.add_parser("serve", help="启动本地网页收件箱（只读查看已分析的 PR）")
+    serve = subparsers.add_parser("serve", help="打开已有报告的本地收件箱，不调用 GitHub 或 AI")
     serve.add_argument("--port", type=int, default=DEFAULT_INBOX_PORT, help="端口（默认 8787）")
-    serve.add_argument("--root", default=".", help="state 与 reports 的根目录（默认当前目录）")
-
+    serve.add_argument("--root", default=".", help="本地收件箱的数据目录（默认当前目录）")
+    doctor = subparsers.add_parser("doctor", help="检查 CLI 版本和 GitHub 连接，不调用 AI")
+    add_output_arguments(doctor)
     return parser
 
 
-def scan_command(args: argparse.Namespace) -> int:
-    repository = str(args.repo).strip()
-    if "/" not in repository:
-        raise PrReaderError("--repo 必须是 OWNER/REPOSITORY 格式")
-    if args.pr <= 0:
-        raise PrReaderError("--pr 必须是正的 PR 编号")
+def validate_analysis_arguments(args: argparse.Namespace) -> None:
+    if args.timeout <= 0:
+        raise PrReaderError("--timeout 必须大于 0")
+    if args.max_diff_lines <= 0:
+        raise PrReaderError("--max-diff-lines 必须大于 0")
 
+
+def validate_port(port: int) -> None:
+    if not 1 <= port <= 65535:
+        raise PrReaderError("--port 必须在 1 到 65535 之间")
+
+
+def inspect_command(args: argparse.Namespace) -> int:
+    target = resolve_target(args.url, args.repo, args.pr)
+    require_gh()
+    pr = fetch_pull_request(target.repository, target.number)
+    emit_output(render_inspection(target, pr, args.lang), report_payload(target, pr), args.format, args.output)
+    return 0
+
+
+def scan_command(args: argparse.Namespace) -> int:
+    target = resolve_target(args.url, args.repo, args.pr)
+    validate_analysis_arguments(args)
+    root = Path(args.root).resolve()
+    state = load_state(root) if args.archive else None
     require_gh()
     require_codex()
-
-    pr = fetch_pull_request(repository, args.pr)
-    diff = fetch_diff(repository, args.pr)
+    pr = fetch_pull_request(target.repository, target.number)
+    diff = fetch_diff(target.repository, target.number)
+    print("[pr-reader] 正在通过你配置的 Codex CLI 分析 PR…", file=sys.stderr, flush=True)
     result = run_pipeline(
-        pr,
-        diff,
-        language=args.lang,
-        model=args.model,
-        effort=args.effort,
-        timeout=args.timeout,
-        max_diff_lines=args.max_diff_lines,
+        pr, diff, language=args.lang, model=args.model, effort=args.effort,
+        timeout=args.timeout, max_diff_lines=args.max_diff_lines,
     )
-    print(render_report(pr, result["report"], language=args.lang))
+    if state is not None:
+        archive_analysis(root, state, target.repository, target.number, pr, result, args.lang)
+        save_state(root, state)
+    emit_output(
+        render_report(pr, result["report"], language=args.lang, warnings=result.get("warnings")),
+        report_payload(target, pr, result), args.format, args.output,
+    )
     return 0
 
 
 def watch_command(args: argparse.Namespace) -> int:
     from .probe import watch_loop
 
+    validate_analysis_arguments(args)
+    validate_port(args.port)
+    if args.max_per_cycle <= 0:
+        raise PrReaderError("--max-per-cycle 必须大于 0")
+    if args.interval is not None and args.interval < 10:
+        raise PrReaderError("--interval 必须至少为 10 秒")
     require_gh()
     require_codex()
     return watch_loop(
-        config_path=Path(args.config),
-        interval_override=args.interval,
-        max_per_cycle=args.max_per_cycle,
-        model=args.model,
-        effort=args.effort,
-        timeout=args.timeout,
-        serve=args.serve,
-        port=args.port,
-        root=Path(args.root),
+        config_path=Path(args.config), interval_override=args.interval, max_per_cycle=args.max_per_cycle,
+        model=args.model, effort=args.effort, timeout=args.timeout, max_diff_lines=args.max_diff_lines,
+        once=args.once, serve=args.serve, port=args.port, root=Path(args.root).resolve(),
     )
 
 
 def serve_command(args: argparse.Namespace) -> int:
     from .server import run_inbox_server
 
-    run_inbox_server(port=args.port, root=Path(args.root))
+    validate_port(args.port)
+    run_inbox_server(port=args.port, root=Path(args.root).resolve())
     return 0
 
 
+def doctor_command(args: argparse.Namespace) -> int:
+    from .diagnostics import diagnose
+
+    result = diagnose()
+    lines = [f"pr-reader {__version__}"]
+    lines.extend(f"{'OK' if check['ok'] else 'FAIL'}  {check['name']}: {check['detail']}" for check in result["checks"])
+    lines.append("不会测试 AI 调用；scan 会使用你现有的 Codex 认证、模型和服务配置。")
+    emit_output("\n".join(lines), result, args.format, args.output)
+    return 0 if result["ok"] else 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = build_parser()
-    args = parser.parse_args(argv)
+    args = build_parser().parse_args(argv)
     try:
-        if args.command == "scan":
-            return scan_command(args)
-        if args.command == "watch":
-            return watch_command(args)
-        if args.command == "serve":
-            return serve_command(args)
-        parser.error(f"unknown command: {args.command}")
-    except PrReaderError as exc:
+        commands = {"scan": scan_command, "inspect": inspect_command, "watch": watch_command, "serve": serve_command, "doctor": doctor_command}
+        return commands[args.command](args)
+    except (PrReaderError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         print("interrupted", file=sys.stderr)
         return 130
-    return 0
