@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import sys
 from pathlib import Path
 from typing import Sequence
@@ -24,6 +25,10 @@ DEFAULT_INBOX_PORT = 8787
 def add_output_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--format", choices=("text", "json"), default="text", help="输出格式（默认 text）")
     parser.add_argument("--output", "-o", help="写入文件；省略或 - 表示标准输出")
+
+
+def add_host_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--host", default="127.0.0.1", help="收件箱绑定的 IPv4 地址（默认仅本机）")
 
 
 def add_analysis_arguments(parser: argparse.ArgumentParser) -> None:
@@ -57,10 +62,12 @@ def build_parser() -> argparse.ArgumentParser:
     watch.add_argument("--once", action="store_true", help="只执行一轮，适合手动同步或计划任务")
     watch.add_argument("--serve", action="store_true", help="同时启动本地网页收件箱")
     watch.add_argument("--port", type=int, default=DEFAULT_INBOX_PORT, help="收件箱端口（默认 8787）")
+    add_host_argument(watch)
     watch.add_argument("--root", default=".", help="本地收件箱的数据目录（默认当前目录）")
 
     serve = subparsers.add_parser("serve", help="打开已有报告的本地收件箱，不调用 GitHub 或 AI")
     serve.add_argument("--port", type=int, default=DEFAULT_INBOX_PORT, help="端口（默认 8787）")
+    add_host_argument(serve)
     serve.add_argument("--root", default=".", help="本地收件箱的数据目录（默认当前目录）")
     doctor = subparsers.add_parser("doctor", help="检查 CLI 版本和 GitHub 连接，不调用 AI")
     add_output_arguments(doctor)
@@ -77,6 +84,16 @@ def validate_analysis_arguments(args: argparse.Namespace) -> None:
 def validate_port(port: int) -> None:
     if not 1 <= port <= 65535:
         raise PrReaderError("--port 必须在 1 到 65535 之间")
+
+
+def validate_host(host: str) -> str:
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError as exc:
+        raise PrReaderError("--host 必须是有效的 IPv4 地址") from exc
+    if address.version != 4:
+        raise PrReaderError("--host 必须是有效的 IPv4 地址")
+    return str(address)
 
 
 def inspect_command(args: argparse.Namespace) -> int:
@@ -116,6 +133,7 @@ def watch_command(args: argparse.Namespace) -> int:
 
     validate_analysis_arguments(args)
     validate_port(args.port)
+    host = validate_host(args.host)
     if args.max_per_cycle <= 0:
         raise PrReaderError("--max-per-cycle 必须大于 0")
     if args.interval is not None and args.interval < 10:
@@ -126,6 +144,7 @@ def watch_command(args: argparse.Namespace) -> int:
         config_path=Path(args.config), interval_override=args.interval, max_per_cycle=args.max_per_cycle,
         model=args.model, effort=args.effort, timeout=args.timeout, max_diff_lines=args.max_diff_lines,
         once=args.once, serve=args.serve, port=args.port, root=Path(args.root).resolve(),
+        host=host,
     )
 
 
@@ -133,7 +152,8 @@ def serve_command(args: argparse.Namespace) -> int:
     from .server import run_inbox_server
 
     validate_port(args.port)
-    run_inbox_server(port=args.port, root=Path(args.root).resolve())
+    host = validate_host(args.host)
+    run_inbox_server(host=host, port=args.port, root=Path(args.root).resolve())
     return 0
 
 

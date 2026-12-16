@@ -4,7 +4,7 @@
 
 [English](README.en.md) · [架构与限制](docs/architecture.md) · [参与开发](CONTRIBUTING.md) · [数据处理](SECURITY.md)
 
-PR Reader 是一个由你自己运行的 GitHub PR 阅读工具。粘贴 PR 链接，先看到作者、文件、CI 和审查等事实，再用自己配置的 Codex CLI 获取通俗解释：这个 PR 做什么、改了哪里、新增了什么。
+PR Reader 是一个由你自己运行的 GitHub PR 阅读工具。它自动跟踪仓库中的新 PR 和新提交，并用通俗中文解释这次改了什么、为什么改。部署在自己的电脑或服务器上，GitHub 和 Codex 凭据也留在你自己的部署里。
 
 适合独立开发者和小项目维护者阅读不熟悉的改动、跟进外部贡献，也适合只想先搞清楚发生了什么的学习者。它帮助理解代码，不代替代码审查或测试。
 
@@ -20,9 +20,35 @@ PR Reader 是一个由你自己运行的 GitHub PR 阅读工具。粘贴 PR 链�
 
 运行时只依赖 Python 标准库，不需要应用账号、数据库或本地模型。自己的 GitHub 调用全部为读取，不发评论、不合并、不推送代码。
 
-## 安装
+## 一键 Docker 部署
 
-需要 Python 3.11+、[GitHub CLI](https://cli.github.com/)。AI 解释另外需要已配置好认证与模型服务的 [Codex CLI](https://developers.openai.com/codex/cli/)。
+Windows 11 用户安装并启动 [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/) 后，在 PowerShell 7 运行：
+
+~~~powershell
+irm https://raw.githubusercontent.com/11suixing11/github-maintainer-agent/main/scripts/deploy.ps1 | iex
+~~~
+
+脚本会提示要跟踪的仓库和一个 GitHub fine-grained personal access token，然后构建容器并引导完成一次 Codex 设备登录。给 token 选择目标仓库，授予 Pull requests: Read-only 和 Checks: Read-only；工具只读取 PR 和 CI 信息。Codex 登录使用你自己的账号和服务。
+
+脚本把安装文件和 `.env` 保存在 `$HOME\pr-reader`，随后打开 `http://127.0.0.1:8787`。Token 以普通文本保存在本机 `.env`，请勿分享此文件或安装目录。项目数据保存在安装目录的 `data/`，Codex 登录凭据保存在 Docker 本机卷。
+
+默认每 5 分钟轮询一次，每轮最多分析 1 个 PR。成功分析会调用三次 Codex；额度、费用和数据政策由你使用的 Codex 账号与服务决定。首次 Docker 镜像构建需要下载基础镜像和依赖。
+
+停止服务：在安装目录执行 `docker compose down`。启动：`docker compose up -d`。查看日志：`docker compose logs -f`。
+
+Linux/macOS 可从公开仓库克隆后编辑 `.env`，再运行：
+
+~~~sh
+cp .env.example .env
+mkdir -p data
+docker compose build
+docker compose run --rm -it pr-reader auth-codex
+docker compose up -d
+~~~
+
+Docker Compose 默认仅把页面绑定到本机 `127.0.0.1`，收件箱没有账号系统。请勿把它暴露到公网。如果希望团队成员分别自行使用，每个人都在自己的电脑部署；共享的多用户云服务需要另外设计登录、仓库授权和资源限额。
+
+传统源码安装也可使用 Python 3.11+、[GitHub CLI](https://cli.github.com/)，AI 解释还需要已配置的 [Codex CLI](https://developers.openai.com/codex/cli/)。
 
 从源码安装独立命令（推荐使用 uv）：
 

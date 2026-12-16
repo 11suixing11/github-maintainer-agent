@@ -15,6 +15,8 @@ uv pip install --python .venv/Scripts/python.exe -e ".[dev]"
 
 Linux/macOS 可用 python -m venv .venv，激活后运行 python -m pip install -e ".[dev]"。也可使用已有的 uv 环境。
 
+Docker 部署改动可用 `docker compose config -q` 检查，并运行 `docker compose build` 构建镜像。构建不需要 GitHub 或模型认证；启动监控容器时由维护者提供 GitHub fine-grained token 和 Codex 设备登录。
+
 单元测试不需要 GitHub 登录、Codex 或付费 API。改动 GitHub 数据获取、报告归档、轮询或浏览器接口时，请补上能复现行为的测试。
 
 ## 提交问题

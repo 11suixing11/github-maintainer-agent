@@ -30,3 +30,19 @@ jobs:
       - run: python -m pytest -q
       - run: python -m build
       - run: pr-reader --version
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: pr-reader:ci
+      - name: Check the container entrypoint and CLI
+        run: |
+          docker run --rm --entrypoint /bin/sh pr-reader:ci -n /usr/local/bin/pr-reader-docker
+          docker run --rm --entrypoint /opt/venv/bin/pr-reader pr-reader:ci --version

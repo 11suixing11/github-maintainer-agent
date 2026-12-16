@@ -56,6 +56,14 @@ def test_inbox_page_served(server_url):
     assert "PR 收件箱" in body
 
 
+def test_server_can_bind_container_interface(inbox_root):
+    server = make_server(port=0, root=inbox_root, host="0.0.0.0")
+    try:
+        assert server.server_address[0] == "0.0.0.0"
+    finally:
+        server.server_close()
+
+
 def test_api_prs_lists_entries(server_url):
     status, body = _get(server_url + "/api/prs")
     assert status == 200

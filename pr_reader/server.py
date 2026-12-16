@@ -99,11 +99,11 @@ class InboxHandler(BaseHTTPRequestHandler):
         self._send(404, b"not found", "text/plain; charset=utf-8")
 
 
-def make_server(port: int, root: Path) -> ThreadingHTTPServer:
+def make_server(port: int, root: Path, host: str = "127.0.0.1") -> ThreadingHTTPServer:
     def handler(*args, **kwargs):
         return InboxHandler(*args, root=root, **kwargs)
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    server = ThreadingHTTPServer((host, port), handler)
     server.daemon_threads = True
     return server
 
@@ -114,15 +114,16 @@ class InboxServerThread(threading.Thread):
         self.server = server
 
 
-def start_inbox_server_thread(*, port: int, root: Path) -> InboxServerThread:
-    thread = InboxServerThread(make_server(port, root))
+def start_inbox_server_thread(*, port: int, root: Path, host: str = "127.0.0.1") -> InboxServerThread:
+    thread = InboxServerThread(make_server(port, root, host=host))
     thread.start()
     return thread
 
 
-def run_inbox_server(*, port: int, root: Path) -> None:
-    server = make_server(port, root)
-    print(f"[pr_reader] 收件箱：http://127.0.0.1:{server.server_address[1]}（Ctrl+C 退出）", flush=True)
+def run_inbox_server(*, port: int, root: Path, host: str = "127.0.0.1") -> None:
+    server = make_server(port, root, host=host)
+    display_host = "127.0.0.1" if host == "0.0.0.0" else host
+    print(f"[pr_reader] 收件箱：http://{display_host}:{server.server_address[1]}（Ctrl+C 退出）", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

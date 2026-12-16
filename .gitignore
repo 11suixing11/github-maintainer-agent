@@ -6,6 +6,11 @@ live.env
 .codely/
 output/playwright/
 .playwright-cli/
+data/
+.codex/
+secrets/
+data/
+.codex/
 *.pyc
 __pycache__/
 .pytest_cache/
@@ -15,5 +20,6 @@ build/
 *.egg-info/
 .env
 .env.*
+!.env.example
 *.log
 docs/qa/

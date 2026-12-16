@@ -123,6 +123,7 @@ def watch_loop(
     *, config_path: Path, interval_override: int | None, max_per_cycle: int,
     model: str | None = None, effort: str | None = None, timeout: int = 300,
     serve: bool, port: int, root: Path, once: bool = False, max_diff_lines: int = 3000,
+    host: str = "127.0.0.1",
 ) -> int:
     from .config import load_watch_config
 
@@ -134,7 +135,7 @@ def watch_loop(
     if serve:
         from .server import start_inbox_server_thread
 
-        server_thread = start_inbox_server_thread(port=port, root=root)
+        server_thread = start_inbox_server_thread(port=port, root=root, host=host)
 
     print(
         f"[pr_reader] 监测 {', '.join(config.repository_list())}，每 {interval}s 一轮，"

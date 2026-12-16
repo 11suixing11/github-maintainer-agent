@@ -4,7 +4,33 @@
 
 [简体中文](README.md) · [Contributing](CONTRIBUTING.md) · [Security and data handling](SECURITY.md)
 
-PR Reader is a self-run GitHub pull request reader. It retrieves facts through GitHub CLI, then uses your configured Codex CLI to explain what a PR does, where it changes the project, and what it adds. It helps you understand changes; it is not a code review, security audit, or test runner.
+PR Reader is a self-hosted GitHub pull request reader. It tracks new pull requests and commits, then explains in plain language what changed and why. Run it on your own computer or server; GitHub and Codex credentials stay in your own deployment.
+
+## One-command Docker deployment
+
+On Windows 11, install and start [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/), then run this in PowerShell 7:
+
+~~~powershell
+irm https://raw.githubusercontent.com/11suixing11/github-maintainer-agent/main/scripts/deploy.ps1 | iex
+~~~
+
+The setup script asks for repositories and a GitHub fine-grained personal access token, builds the image, and opens the official Codex device sign-in. Limit the token to selected repositories and grant Pull requests: Read-only and Checks: Read-only. The app only reads pull requests and CI information.
+
+Files and `.env` are stored in `$HOME\pr-reader`; report data is under `data/`, and Codex login credentials use a local Docker volume. The token is stored as plain text in `.env` on your computer. Do not share this file or folder.
+
+The default poll interval is five minutes, with at most one PR analysis per cycle. Each completed explanation invokes Codex three times. Usage, costs, and data policies depend on your Codex account and service. The first Docker build downloads its base image and packages.
+
+~~~sh
+git clone https://github.com/11suixing11/github-maintainer-agent.git
+cd github-maintainer-agent
+cp .env.example .env # Set GH_TOKEN and PR_READER_REPOSITORIES.
+mkdir -p data
+docker compose build
+docker compose run --rm -it pr-reader auth-codex
+docker compose up -d
+~~~
+
+The inbox binds to `127.0.0.1` and has no sign-in. Do not expose its port to the public internet. Each teammate can deploy their own instance; a shared cloud service needs separate authentication, repository authorization, and quota controls.
 
 ## Install
 

@@ -22,6 +22,14 @@
 
 收件箱仅监听 127.0.0.1，检查 Host/Origin，拒绝跨站请求，不提供 CORS。报告按纯文本显示，脚本和样式来自随包分发的静态资源；报告读取路径必须位于本地 reports 目录中。它没有登录系统，不应通过反向代理、端口映射或公网隧道公开。能够访问本机和数据文件的进程仍可读取报告。
 
+## Docker 自托管
+
+Compose 默认只发布到宿主机 `127.0.0.1`，页面没有账号验证。不要改为公网映射或公开反向代理。Windows 安装脚本在安全输入 GitHub token 后，将它以明文写入本地 `.env`；该文件被 Git 和 Docker 构建排除，仍需保护本机账户及安装目录。Linux/macOS 部署者应将 `.env` 权限限制为仅当前账户可读。
+
+容器以非 root 用户运行，镜像文件系统为只读，PR 报告写入 `/data`，Codex 登录凭据保存在 Docker named volume。容器提供额外的进程和文件系统边界，不代表完整的凭据隔离或提示注入防护；PR 内容仍会发送到使用的 Codex/模型服务。
+
+建议仅授权目标仓库且 `Pull requests`、`Checks` 只读的 fine-grained token。不要分享 `.env`、Codex volume 或含私有信息的报告数据。
+
 ## 漏洞报告
 
 如果仓库启用了 GitHub 私密漏洞报告，请使用 Security → Report a vulnerability。若未启用，可先提交不含利用细节或敏感内容的 Issue，协调私下沟通方式。不要在公开 Issue 中粘贴凭据、私有代码或个人数据。
