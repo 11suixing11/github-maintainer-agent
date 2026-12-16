@@ -7,8 +7,8 @@
 - Windows 环境使用 Python 3.14.10 执行完整测试：`130 passed`。
 - 使用 `python -m build` 生成 0.3.0 source distribution 和通用 wheel。
 - Python 3.11.18 临时环境从 wheel 安装后执行完整测试：`130 passed`；确认 `pr-reader --version`、控制台入口、网页静态资源、本机 HTTP 收件箱与空收件箱 API 正常。
-- Docker Compose 配置通过本地语法检查；本机镜像构建因 Docker Hub 鉴权网络连接失败未完成，Docker 构建工作流会继续验证。
-- Docker 镜像构建由 GitHub Actions 独立验证；本地 Docker daemon 若不可用，镜像构建以远端 workflow 结果为准。
+- Docker Compose 配置通过本地语法检查；本机镜像构建因 Docker Hub 网络鉴权失败未完成。
+- [GitHub Actions run 49751765471](https://github.com/11suixing11/github-maintainer-agent/actions/runs/49751765471) 全部通过：Windows/Linux/macOS × Python 3.11/3.14 共 6 组测试，以及 Docker 镜像构建、容器入口脚本语法和 CLI 版本冒烟检查。
 - 使用 Playwright 检查收件箱空状态、恶意标题纯文本呈现、搜索与筛选、键盘操作、报告来源和下载、失败重试、深色主题、桌面/手机视口、320px 无横向溢出；无页面级 JavaScript 错误。
 - `git diff --check` 与 `node --check pr_reader/static/inbox.js` 通过。
 
@@ -21,6 +21,6 @@
 
 ## 未执行范围
 
-- GitHub Actions、Linux/macOS 和其他 Python 次版本的结果以公开仓库的 Actions 页面为准。
+- 未在真实 Windows 用户桌面从头执行安装脚本、Codex 设备登录和容器监控；CI 通过不等于完整用户环境验收。
 - 未做独立渗透测试、凭据隔离验证、恶意远端服务测试或正式发布流程演练。
 - 仓库代码已公开；尚未创建 release、发布 PyPI 包或提交 Developer Program 申请。
