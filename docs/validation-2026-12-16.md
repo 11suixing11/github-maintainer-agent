@@ -14,10 +14,11 @@
 
 ## PR 自动总结 MVP
 
-- 提交 `d8ba385` 增加 `.github/workflows/pr-reader-review.yml` 与 `scripts/post_pr_review.py`。
-- 工作流使用 `pull_request_target`，只检出可信 base SHA；仓库成员自动运行，外部贡献者需要维护者添加 `pr-reader-review` 标签。
-- 扫描结果以 JSON 保存，评论脚本从同一份结果恢复事实头、提交号和范围警告，并按 `<!-- pr-reader-review -->` 与 `github-actions[bot]` 幂等更新评论。
-- 本地完成 Python 语法、报告重建、UTF-8 截断和 `git diff --check` 冒烟检查；未使用真实 API Key 创建评论。
+- 增加 `.github/actions/pr-reader/action.yml` 可复用 Composite Action，目标仓库只需复制 `.github/workflows/pr-reader-review.yml`。
+- 工作流使用 `pull_request_target`、不检出 PR 代码；仓库成员自动运行，外部贡献者需维护者添加 `pr-reader-review` 标签。
+- Composite Action 以固定提交安装 PR Reader 和 Codex CLI；报告脚本从同一份 JSON 还原事实头、提交号与警告，并只更新标记归属 `github-actions[bot]` 的评论。
+- 评论脚本专项测试 8 项通过，完整套件 139 项通过；工作流通过 actionlint、Python 编译和 `git diff --check`。
+- 尚未配置真实 Actions API Key，因此没有执行模型调用或在 PR 发布真实评论。
 
 ## 真实 GitHub 与模型流程
 

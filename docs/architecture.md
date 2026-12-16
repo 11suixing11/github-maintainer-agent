@@ -9,7 +9,7 @@
 5. archive 将报告原子写入 reports/OWNER/REPOSITORY/NUMBER.md；state 记录语言、head SHA、状态与摘要。
 6. watch 比较开放 PR 的 head SHA，按全局预算分析新增或变化的 PR，并同步近期关闭状态。
 7. serve 通过本机 HTTP 接口读取索引和报告。浏览器不调用模型、GitHub 或外部 CDN。
-8. 可选的 GitHub Actions 工作流在 `pull_request_target` 中检出 PR 的 base SHA，安装本项目固定版本并调用同一套 `scan` 流水线，再通过 GitHub API 幂等更新一条 Issue/PR 总结评论。
+8. 可选的 GitHub Actions 工作流在 `pull_request_target` 中调用本项目以 SHA 固定版本的 Composite Action；Action 安装 `scan` 工具并通过 GitHub API 幂等更新一条 Issue/PR 总结评论，不检出 PR 代码。
 
 ## 输出契约
 

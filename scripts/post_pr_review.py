@@ -134,14 +134,15 @@ def load_report(path: str, language: str) -> tuple[str, str]:
 
 def build_comment(report: str, language: str, head_sha: str) -> str:
     report = report.replace(COMMENT_MARKER, "<!-- pr-reader-report-marker -->")
+    tick = chr(96)
     if language == "en":
         heading = "## PR Reader summary"
         note = "This AI generated explanation reduces reading cost; it does not replace code review or tests."
-        commit = f"Analyzed commit: {head_sha}" if head_sha else "Analyzed commit: unavailable"
+        commit = f"Analyzed commit: {tick}{head_sha}{tick}" if head_sha else "Analyzed commit: unavailable"
     else:
         heading = "## PR Reader 自动总结"
         note = "这份 AI 解释用于降低 PR 阅读成本，不能代替代码审查和测试。"
-        commit = f"分析提交：{head_sha}" if head_sha else "分析提交：未提供"
+        commit = f"分析提交：{tick}{head_sha}{tick}" if head_sha else "分析提交：未提供"
     body = "\n".join((COMMENT_MARKER, heading, "", f"> {commit}", "", report.strip(), "", "---", note))
     return truncate_utf8(body, language=language)
 

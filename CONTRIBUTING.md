@@ -28,7 +28,7 @@ Docker 部署改动可用 `docker compose config -q` 检查，并运行 `docker 
 - 一次解决一个具体问题，并说明触发条件和改后的行为。
 - 保持 GitHub 数据获取与 AI 分析分离；inspect 和 serve 不应依赖 AI 服务。
 - 诊断与进度写到 stderr，JSON 输出保持可解析。
-- 不默认增加写评论、自动合并或推送代码功能。
+- 默认 CLI 不写评论；仅可选 GitHub Actions Composite Action 发布 PR 总结评论，不自动审核、合并或推送代码。
 - 不将 AI 解释当成安全审核、测试结果或合并建议。
 - 保留中文默认输出与英文报告模式；新增命令时同步文档。
 

@@ -2,8 +2,9 @@
 
 ## 未发布
 
-- 增加 GitHub Actions PR Reader MVP：在 PR 创建或更新后自动生成并幂等更新总结评论。
-- 工作流只检出可信 base 提交，使用固定标记更新机器人评论，不自动批准、拒绝、合并或推送代码。
+- 增加可复用 GitHub Actions Composite Action：自动分析 PR 并幂等更新总结评论，外部仓库只需复制 workflow。
+- 工作流不检出或执行 PR 代码；使用完整 SHA 固定 Action，外部贡献者 PR 需维护者加标签后才触发。
+- 评论只更新标记归属 `github-actions[bot]` 的留言，不自动批准、要求修改、合并或推送代码。
 - 补充 Actions Secret、`pull_request_target` 和远程模型数据流的安全说明。
 
 ## 0.3.0 — 2026-12-16

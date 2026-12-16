@@ -18,7 +18,7 @@
 
 默认 CLI 自己的 GitHub 调用仅为 gh pr list/view/diff 和 doctor 的 gh api user，不包含评论、合并、标签、代码推送等写入路径。可选的 `.github/workflows/pr-reader-review.yml` 是例外：它使用工作流的 `GITHUB_TOKEN` 读取 PR，并通过 `scripts/post_pr_review.py` 创建或更新一条固定标记的 Issue/PR 评论；它不批准、要求修改、合并或推送代码。
 
-该工作流使用 `pull_request_target`，因此只能运行已经在目标仓库可信 base 分支中的工作流文件。它检出 PR 的 base SHA，不检出或执行 PR 分支代码，也不运行 PR 提供的脚本、测试或构建。仓库成员的 PR 自动运行；外部贡献者的 PR 只有在维护者添加 `pr-reader-review` 标签后运行。贡献者控制的标题、正文、评论和 diff 会进入远程模型提示词，即使提示词要求模型把这些内容当作不可信数据，也不能把它视为完整的提示注入防护。
+该工作流使用 `pull_request_target`，由目标仓库可信 base 分支中的 workflow 运行。它不会检出 PR 代码，而是调用本项目以完整 SHA 固定版本的 Composite Action；Action 安装固定版本的 PR Reader，通过 GitHub API 发布评论，不运行贡献者提供的脚本、测试或构建。仓库成员的 PR 自动运行；外部贡献者的 PR 只有在维护者添加 `pr-reader-review` 标签后运行。贡献者控制的标题、正文、评论和 diff 会进入远程模型提示词，即使提示词要求模型把这些内容当作不可信数据，也不能把它视为完整的提示注入防护。
 
 ## 本地网页
 

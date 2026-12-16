@@ -1,0 +1,74 @@
+name: PR Reader summary
+description: Generate and publish an idempotent plain-language pull request summary.
+inputs:
+  github-token:
+    description: GitHub Actions token with pull request read and issue comment write permissions.
+    required: true
+  openai-api-key:
+    description: API key used by the Codex CLI for remote model requests.
+    required: true
+  repository:
+    description: Target repository in OWNER/REPOSITORY format.
+    required: true
+  pr-number:
+    description: Pull request number.
+    required: true
+  language:
+    description: Report language.
+    required: false
+    default: zh
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+      with:
+        python-version: "3.12"
+    - name: Set up Node.js
+      uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+      with:
+        node-version: "22"
+    - name: Install PR Reader
+      shell: bash
+      env:
+        PR_READER_REF: 4a4158f01d95d375bb11b0af25c67b0142518933
+      run: >-
+        python -m pip install --disable-pip-version-check
+        "https://github.com/11suixing11/github-maintainer-agent/archive/${PR_READER_REF}.tar.gz"
+    - name: Install Codex CLI
+      shell: bash
+      run: npm install --global --no-fund --no-audit @openai/codex@0.177.4
+    - name: Analyze pull request
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        OPENAI_API_KEY: ${{ inputs.openai-api-key }}
+        PR_READER_REPOSITORY: ${{ inputs.repository }}
+        PR_READER_NUMBER: ${{ inputs.pr-number }}
+        PR_READER_LANGUAGE: ${{ inputs.language }}
+        PR_READER_REPORT: ${{ runner.temp }}/pr-reader-review.json
+      run: |
+        set -euo pipefail
+        printf '%s' "$OPENAI_API_KEY" | codex login --with-api-key
+        unset OPENAI_API_KEY
+        pr-reader scan \
+          --repo "$PR_READER_REPOSITORY" \
+          --pr "$PR_READER_NUMBER" \
+          --lang "$PR_READER_LANGUAGE" \
+          --format json \
+          --output "$PR_READER_REPORT"
+    - name: Publish summary comment
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR_READER_REPOSITORY: ${{ inputs.repository }}
+        PR_READER_NUMBER: ${{ inputs.pr-number }}
+        PR_READER_LANGUAGE: ${{ inputs.language }}
+        PR_READER_REPORT: ${{ runner.temp }}/pr-reader-review.json
+      run: >-
+        python
+        "${{ github.action_path }}/../../../scripts/post_pr_review.py"
+        --repository "$PR_READER_REPOSITORY"
+        --pr "$PR_READER_NUMBER"
+        --language "$PR_READER_LANGUAGE"
+        --report "$PR_READER_REPORT"
