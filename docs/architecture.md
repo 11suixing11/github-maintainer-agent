@@ -9,6 +9,7 @@
 5. archive 将报告原子写入 reports/OWNER/REPOSITORY/NUMBER.md；state 记录语言、head SHA、状态与摘要。
 6. watch 比较开放 PR 的 head SHA，按全局预算分析新增或变化的 PR，并同步近期关闭状态。
 7. serve 通过本机 HTTP 接口读取索引和报告。浏览器不调用模型、GitHub 或外部 CDN。
+8. 可选的 GitHub Actions 工作流在 `pull_request_target` 中检出 PR 的 base SHA，安装本项目固定版本并调用同一套 `scan` 流水线，再通过 GitHub API 幂等更新一条 Issue/PR 总结评论。
 
 ## 输出契约
 
@@ -39,5 +40,6 @@ stdout 仅用于请求的报告或 JSON，诊断和阶段失败说明写入 stde
 - 超大 diff 按行数截断，单行超大内容没有单独字节预算；GitHub 自身也可能截断文件清单或拒绝 diff 请求。
 - 不执行 PR 测试、不判定代码安全、不提出通过审核的结论。
 - AI 解释依赖用户的 Codex CLI、认证与远端模型；单元测试使用替身，不代表所有模型/CLI 版本都兼容。
+- Actions MVP 需要仓库 Secret `OPENAI_API_KEY` 和允许写入 Issue/PR 评论的工作流权限；它适合复制到一个或多个仓库使用，还不是具备安装、租户隔离、队列和额度管理的公共 GitHub App。
 
 后续适合优先做的改动：公平的多仓库调度、可配置的分页范围、严格绑定提交的快照、批量回填和可选择的文件过滤。

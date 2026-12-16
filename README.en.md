@@ -47,6 +47,14 @@ Alternatively, install with python -m pip install . in a virtual environment, or
 
 Reuse your existing GitHub and Codex authentication. First-time GitHub CLI users should run gh auth login. The application does not require its own token or a new AI provider configuration.
 
+## Automatic PR summaries
+
+The repository includes `.github/workflows/pr-reader-review.yml`. Copy that workflow and `scripts/post_pr_review.py` into your own repository, then add an `OPENAI_API_KEY` Actions secret under Settings → Secrets and variables → Actions. On each opened, reopened, synchronized, or ready-for-review pull request, the workflow installs a pinned PR Reader build from this public repository and creates or updates one `PR Reader summary` comment. The target repository does not need to copy the PR Reader source code.
+
+This MVP uses the repository's GitHub Actions instead of a public server or GitHub App. It uses `pull_request_target` and checks out only the trusted base revision; it never checks out, installs, or executes the contributor's PR branch. PR title, body, and diff are still untrusted data sent to your configured remote Codex/model service. The workflow writes one summary comment and never approves, requests changes, merges, or pushes code. Repository members run automatically; external contributor PRs require a maintainer to add the `pr-reader-review` label, which controls model cost and untrusted input processing.
+
+Setup: copy `.github/workflows/pr-reader-review.yml` and `scripts/post_pr_review.py` to the target repository, add `OPENAI_API_KEY`, allow Actions to write Issues/PR comments, and open a pull request. Add the `pr-reader-review` label to external contributor PRs. Repeated pushes update the existing bot comment instead of creating a new one. The first run installs Python, Node.js, and the Codex CLI; model costs depend on your API provider. Without `OPENAI_API_KEY`, the workflow skips analysis and emits a notice without making a model request.
+
 ## Inspect facts, without AI
 
 ~~~sh
@@ -98,7 +106,7 @@ Reports are stored under reports/OWNER/REPOSITORY/NUMBER.md, with an index at st
 
 - Local orchestration does not mean offline AI: PR content is sent to your configured Codex/AI service. inspect makes no model requests; serve reads local files only.
 - Workers use a temporary directory and a read-only sandbox. Explicit GitHub token environment variables are removed, but local credentials, MCP tools, plugins, or hooks in your Codex configuration are not fully isolated. See [SECURITY.md](SECURITY.md).
-- The application's own GitHub calls are read-only. It does not post comments, merge PRs, or push code.
+- The default CLI and self-hosted inbox use read-only GitHub calls. The optional Actions workflow writes one bot summary comment, but does not approve, request changes, merge PRs, or push code.
 - Only github.com is supported. Polling reads at most 100 open and 15 recently closed PRs per repository per cycle. Body/review/CI-only changes do not trigger new analysis.
 - Metadata and diffs are separate requests, not an atomic commit snapshot. Reports are explanations, not audit evidence or merge recommendations.
 

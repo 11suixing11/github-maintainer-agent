@@ -16,7 +16,9 @@
 
 这不是凭据隔离或提示注入防护的完整保证。Codex 仍沿用你的认证、模型、服务配置；本机的 GitHub CLI 配置、已配置的 MCP、插件及钩子可能仍然可访问。只读沙箱也不能证明所有扩展工具都无法写入。请使用你信任的 Codex 配置；有严格隔离要求时，在独立配置的开发容器或专用账号中运行。
 
-项目自己的 GitHub 调用仅为 gh pr list/view/diff 和 doctor 的 gh api user，不包含评论、合并、标签、代码推送等写入路径。不需要在应用配置文件里填写 GitHub token。
+默认 CLI 自己的 GitHub 调用仅为 gh pr list/view/diff 和 doctor 的 gh api user，不包含评论、合并、标签、代码推送等写入路径。可选的 `.github/workflows/pr-reader-review.yml` 是例外：它使用工作流的 `GITHUB_TOKEN` 读取 PR，并通过 `scripts/post_pr_review.py` 创建或更新一条固定标记的 Issue/PR 评论；它不批准、要求修改、合并或推送代码。
+
+该工作流使用 `pull_request_target`，因此只能运行已经在目标仓库可信 base 分支中的工作流文件。它检出 PR 的 base SHA，不检出或执行 PR 分支代码，也不运行 PR 提供的脚本、测试或构建。仓库成员的 PR 自动运行；外部贡献者的 PR 只有在维护者添加 `pr-reader-review` 标签后运行。贡献者控制的标题、正文、评论和 diff 会进入远程模型提示词，即使提示词要求模型把这些内容当作不可信数据，也不能把它视为完整的提示注入防护。
 
 ## 本地网页
 
@@ -28,7 +30,7 @@ Compose 默认只发布到宿主机 `127.0.0.1`，页面没有账号验证。不
 
 容器以非 root 用户运行，镜像文件系统为只读，PR 报告写入 `/data`，Codex 登录凭据保存在 Docker named volume。容器提供额外的进程和文件系统边界，不代表完整的凭据隔离或提示注入防护；PR 内容仍会发送到使用的 Codex/模型服务。
 
-建议仅授权目标仓库且 `Pull requests`、`Checks` 只读的 fine-grained token。不要分享 `.env`、Codex volume 或含私有信息的报告数据。
+本地部署建议仅授权目标仓库且 `Pull requests`、`Checks` 只读的 fine-grained token。Actions 部署使用仓库内置的 `GITHUB_TOKEN` 和 `OPENAI_API_KEY` Secret；不要把 API key 写入 workflow、日志、Issue 或 PR。不要分享 `.env`、Codex volume、Actions 日志或含私有信息的报告数据。
 
 ## 漏洞报告
 

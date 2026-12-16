@@ -1,5 +1,11 @@
 # 更新记录
 
+## 未发布
+
+- 增加 GitHub Actions PR Reader MVP：在 PR 创建或更新后自动生成并幂等更新总结评论。
+- 工作流只检出可信 base 提交，使用固定标记更新机器人评论，不自动批准、拒绝、合并或推送代码。
+- 补充 Actions Secret、`pull_request_target` 和远程模型数据流的安全说明。
+
 ## 0.3.0 — 2026-12-16
 
 - 增加可安装的 pr-reader 命令，统一要求 Python 3.11+，运行时仍只使用标准库。

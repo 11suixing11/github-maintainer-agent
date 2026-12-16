@@ -18,7 +18,25 @@ PR Reader 是一个由你自己运行的 GitHub PR 阅读工具。它自动跟�
 | serve | 搜索、筛选、阅读和下载本地已有报告 | 只需要本工具 |
 | doctor | 检查依赖版本和 GitHub 连接，不调用 AI | 检查现有环境 |
 
-运行时只依赖 Python 标准库，不需要应用账号、数据库或本地模型。自己的 GitHub 调用全部为读取，不发评论、不合并、不推送代码。
+运行时只依赖 Python 标准库，不需要应用账号、数据库或本地模型。默认的本地命令和 Docker 收件箱只读取 GitHub；可选的 GitHub Actions 集成会在 PR 下更新一条自动总结评论。
+
+## 像 CodeRabbit 一样自动总结 PR
+
+仓库已包含 `.github/workflows/pr-reader-review.yml`。将这个工作流和 `scripts/post_pr_review.py` 复制到你自己的 GitHub 仓库后，在仓库 Settings → Secrets and variables → Actions 中新增 `OPENAI_API_KEY`，之后每次 PR 创建、重新打开、推送新提交或退出草稿状态，GitHub Actions 会自动安装固定版本的 PR Reader，生成并创建或更新一条 `PR Reader 自动总结` 评论。
+
+这个 MVP 使用仓库自己的 GitHub Actions，不需要部署公共服务器或 GitHub App。工作流使用 `pull_request_target`，只检出 PR 的可信 base 提交，不检出、不安装、不执行贡献者的 PR 分支代码；PR 的标题、正文和 diff 仍会作为不可信数据发送给你配置的远程 Codex/模型服务。它只写入总结评论，不会自动 approve、request changes、合并或推送代码。仓库成员的 PR 会自动运行；来自外部贡献者的 PR 需要维护者添加 `pr-reader-review` 标签后才运行，以控制模型费用和不受信任输入的处理范围。
+
+准备工作：
+
+1. 把 `.github/workflows/pr-reader-review.yml` 和 `scripts/post_pr_review.py` 提交到目标仓库的默认分支；工作流会从本项目公开仓库安装固定版本，不要求目标仓库复制 PR Reader 源码。
+2. 添加仓库 Secret：`OPENAI_API_KEY`。
+3. 确认 Actions 权限允许工作流写入 Issues/PR 评论。
+4. 创建一个 PR；外部贡献者的 PR 先添加 `pr-reader-review` 标签。
+5. 等待 `PR Reader review` 工作流完成。
+
+未配置 `OPENAI_API_KEY` 时工作流会直接跳过分析并显示提示，不会产生模型调用。
+
+每次更新同一个 PR 时会复用原评论，避免刷屏。首次运行需要安装 Python、Node.js 和 Codex CLI；模型费用取决于你配置的 API 服务。
 
 ## 一键 Docker 部署
 
