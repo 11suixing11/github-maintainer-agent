@@ -11,10 +11,15 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from pr_reader.comments import (
+    COMMENT_MARKER,
+    MAX_COMMENT_BYTES,
+    build_comment,
+    is_summary_comment,
+    truncate_utf8,
+)
 from pr_reader.report import render_report
 
-COMMENT_MARKER = "<!-- pr-reader-review -->"
-MAX_COMMENT_BYTES = 60_000
 GITHUB_API_VERSION = "2022-11-28"
 
 
@@ -86,24 +91,6 @@ def list_comments(repository: str, number: int, token: str) -> list[dict[str, An
         page += 1
 
 
-def truncate_utf8(text: str, limit: int = MAX_COMMENT_BYTES, language: str = "zh") -> str:
-    encoded = text.encode("utf-8")
-    if len(encoded) <= limit:
-        return text
-    if limit <= 0:
-        return ""
-    suffix = (
-        "\n\n> Report truncated."
-        if language == "en"
-        else "\n\n> 报告过长，评论内容已截断。"
-    )
-    suffix_bytes = suffix.encode("utf-8")
-    if limit <= len(suffix_bytes):
-        return encoded[:limit].decode("utf-8", errors="ignore")
-    prefix = encoded[: max(0, limit - len(suffix_bytes))].decode("utf-8", errors="ignore")
-    return prefix + suffix
-
-
 def load_report(path: str, language: str) -> tuple[str, str]:
     with open(path, encoding="utf-8") as handle:
         payload = json.load(handle)
@@ -130,28 +117,6 @@ def load_report(path: str, language: str) -> tuple[str, str]:
         warnings=[str(item) for item in warnings],
     )
     return rendered, head_sha
-
-
-def build_comment(report: str, language: str, head_sha: str) -> str:
-    report = report.replace(COMMENT_MARKER, "<!-- pr-reader-report-marker -->")
-    tick = chr(96)
-    if language == "en":
-        heading = "## PR Reader summary"
-        note = "This AI generated explanation reduces reading cost; it does not replace code review or tests."
-        commit = f"Analyzed commit: {tick}{head_sha}{tick}" if head_sha else "Analyzed commit: unavailable"
-    else:
-        heading = "## PR Reader 自动总结"
-        note = "这份 AI 解释用于降低 PR 阅读成本，不能代替代码审查和测试。"
-        commit = f"分析提交：{tick}{head_sha}{tick}" if head_sha else "分析提交：未提供"
-    body = "\n".join((COMMENT_MARKER, heading, "", f"> {commit}", "", report.strip(), "", "---", note))
-    return truncate_utf8(body, language=language)
-
-
-def is_summary_comment(comment: dict[str, Any]) -> bool:
-    if not str(comment.get("body") or "").startswith(COMMENT_MARKER):
-        return False
-    user = comment.get("user")
-    return isinstance(user, dict) and user.get("login") == "github-actions[bot]"
 
 
 def update_comment(repository: str, number: int, token: str, body: str) -> str:

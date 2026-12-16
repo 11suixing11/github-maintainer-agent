@@ -1,7 +1,7 @@
 include README.en.md
 include config.toml.example
 include CHANGELOG.md CONTRIBUTING.md SECURITY.md
-include .dockerignore Dockerfile docker-compose.yml .env.example
+include .dockerignore Dockerfile docker-compose.yml docker-compose.app.yml .env.example .env.app.example
 include docker/entrypoint.sh scripts/deploy.ps1
 recursive-include docs *.md
 prune docs/qa

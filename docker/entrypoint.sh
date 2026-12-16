@@ -2,6 +2,9 @@
 set -eu
 
 case "${1:-}" in
+    app)
+        exec pr-reader app
+        ;;
     auth-codex)
         shift
         exec codex login --device-auth "$@"

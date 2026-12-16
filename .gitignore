@@ -21,5 +21,6 @@ build/
 .env
 .env.*
 !.env.example
+!.env.app.example
 *.log
 docs/qa/

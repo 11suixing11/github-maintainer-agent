@@ -4,7 +4,7 @@
 
 [English](README.en.md) · [架构与限制](docs/architecture.md) · [参与开发](CONTRIBUTING.md) · [数据处理](SECURITY.md)
 
-PR Reader 是一个由你自己运行的 GitHub PR 阅读工具。它自动跟踪仓库中的新 PR 和新提交，并用通俗中文解释这次改了什么、为什么改。部署在自己的电脑或服务器上，GitHub 和 Codex 凭据也留在你自己的部署里。
+PR Reader 是一个帮助团队降低 PR 阅读成本的 GitHub 工具。维护者部署一次 GitHub App 服务后，普通用户只需登录 GitHub、选择仓库，之后每个 PR 自动得到一条中文改动总结。项目也保留 GitHub Actions 和本地 Docker 两种自托管入口。
 
 适合独立开发者和小项目维护者阅读不熟悉的改动、跟进外部贡献，也适合只想先搞清楚发生了什么的学习者。它帮助理解代码，不代替代码审查或测试。
 
@@ -17,14 +17,27 @@ PR Reader 是一个由你自己运行的 GitHub PR 阅读工具。它自动跟�
 | watch | 监控新 PR 和新提交，自动更新报告与近期关闭状态 | GitHub CLI + Codex CLI |
 | serve | 搜索、筛选、阅读和下载本地已有报告 | 只需要本工具 |
 | doctor | 检查依赖版本和 GitHub 连接，不调用 AI | 检查现有环境 |
+| app | 运行 GitHub App Webhook 服务 | `.[app]`、公网 HTTPS 和 GitHub App 配置 |
 
-运行时只依赖 Python 标准库，不需要应用账号、数据库或本地模型。默认的本地命令和 Docker 收件箱只读取 GitHub；可选的 GitHub Actions 集成会在 PR 下更新一条自动总结评论。
+CLI 的基础运行时只依赖 Python 标准库，不安装本地模型。GitHub App 模式使用远程 AI API 和 SQLite 任务队列；本地命令与 Docker 收件箱适合个人自托管。
 
-## 像 CodeRabbit 一样自动总结 PR
+## 推荐入口：安装 GitHub App
+
+如果你只是想让自己的仓库自动生成 PR 总结，直接打开项目维护者提供的安装链接：
+
+~~~text
+https://你的服务域名/install
+~~~
+
+登录 GitHub 后选择全部仓库或指定仓库。之后 PR Reader 会接收 PR 事件，读取 PR 的元数据、文件清单、审查和 CI 状态，调用维护者配置的远程 AI 服务，并在 PR 下创建或更新一条总结评论。你不需要安装 Python、Docker、GitHub CLI，也不需要填写 GitHub Token 或 AI Key。
+
+这条安装链接依赖维护者已经部署公网 HTTPS 服务。当前代码仓库包含完整的 App 服务和 Docker Compose 配置，但还没有替维护者创建 GitHub App、配置域名或托管密钥。部署者请看 [GitHub App 部署文档](docs/github-app.md)。
+
+## 自托管入口：GitHub Actions
 
 仓库已包含 `.github/workflows/pr-reader-review.yml` 和可复用的 `.github/actions/pr-reader`。只需复制 workflow，并将 `OPENAI_API_KEY` 添加到 Settings → Secrets and variables → Actions。workflow 固定引用带完整 SHA 的 Composite Action；每次 PR 创建、重新打开、推送新提交或退出草稿状态，它会安装 PR Reader、生成解释并创建或更新一条 `PR Reader 自动总结` 评论。
 
-这个 MVP 使用仓库自己的 GitHub Actions，不需要部署公共服务器或 GitHub App。工作流使用 `pull_request_target`，不会检出或执行 PR 代码，而是调用本项目以完整 SHA 固定版本的 Composite Action；PR 标题、正文和 diff 仍会发送到你配置的远程 Codex/模型服务。它只写总结评论，不会自动 approve、request changes、合并或推送代码。仓库成员的 PR 自动运行；外部贡献者的 PR 需要维护者添加 `pr-reader-review` 标签后才运行。
+这个方案使用目标仓库自己的 GitHub Actions，不需要公共服务器或 GitHub App，适合希望自己持有 AI Key 和工作流权限的维护者。工作流使用 `pull_request_target`，不会检出或执行 PR 代码，而是调用本项目以完整 SHA 固定版本的 Composite Action；PR 标题、正文和 diff 仍会发送到你配置的远程 Codex/模型服务。它只写总结评论，不会自动 approve、request changes、合并或推送代码。仓库成员的 PR 自动运行；外部贡献者的 PR 需要维护者添加 `pr-reader-review` 标签后才运行。
 
 准备工作：
 
@@ -38,7 +51,7 @@ PR Reader 是一个由你自己运行的 GitHub PR 阅读工具。它自动跟�
 
 每次更新同一个 PR 时会复用原评论，避免刷屏。首次运行需要安装 Python、Node.js 和 Codex CLI；PR 内容会发送到配置的远程模型 API，费用取决于服务商。
 
-## 一键 Docker 部署
+## 个人 Docker 部署
 
 Windows 11 用户安装并启动 [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/) 后，在 PowerShell 7 运行：
 
@@ -64,7 +77,7 @@ docker compose run --rm -it pr-reader auth-codex
 docker compose up -d
 ~~~
 
-Docker Compose 默认仅把页面绑定到本机 `127.0.0.1`，收件箱没有账号系统。请勿把它暴露到公网。如果希望团队成员分别自行使用，每个人都在自己的电脑部署；共享的多用户云服务需要另外设计登录、仓库授权和资源限额。
+Docker Compose 默认仅把页面绑定到本机 `127.0.0.1`，收件箱没有账号系统，适合个人在自己的电脑阅读多个仓库。它不是公共安装入口；团队共享使用请部署 GitHub App 服务并配置登录、仓库授权和资源限额。
 
 传统源码安装也可使用 Python 3.11+、[GitHub CLI](https://cli.github.com/)，AI 解释还需要已配置的 [Codex CLI](https://developers.openai.com/codex/cli/)。
 
@@ -78,6 +91,8 @@ pr-reader --version
 ~~~
 
 没有 uv 时，可以在虚拟环境中执行 python -m pip install .。也可以直接在源码目录运行 python -m pr_reader。该项目尚未发布到 PyPI，不要使用假定存在的 PyPI 安装命令。
+
+维护者部署 App 服务时使用 `uv tool install ".[app]"` 或 `python -m pip install ".[app]"`；普通用户不需要安装这个可选依赖。
 
 已有 gh/Codex 登录可以直接复用；首次使用 GitHub CLI 时先运行 gh auth login。不需要为本工具生成新 token，也无需改动模型服务配置。
 

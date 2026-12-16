@@ -4,9 +4,21 @@
 
 [简体中文](README.md) · [Contributing](CONTRIBUTING.md) · [Security and data handling](SECURITY.md)
 
-PR Reader is a self-hosted GitHub pull request reader. It tracks new pull requests and commits, then explains in plain language what changed and why. Run it on your own computer or server; GitHub and Codex credentials stay in your own deployment.
+PR Reader helps teams reduce the time needed to read pull requests. A maintainer deploys the GitHub App service once; regular users sign in to GitHub, choose repositories, and receive an automatic plain-language summary on each pull request. GitHub Actions and local Docker remain available for self-hosted use.
 
-## One-command Docker deployment
+## Recommended entry: install the GitHub App
+
+If you only want automatic summaries for your repositories, open the installation link provided by the maintainer:
+
+~~~text
+https://your-service.example.com/install
+~~~
+
+Sign in to GitHub and choose all repositories or selected repositories. PR Reader receives pull request events, reads metadata, files, reviews, and checks, calls the maintainer-configured remote AI service, and creates or updates one summary comment. You do not need Python, Docker, GitHub CLI, a personal GitHub token, or an AI key.
+
+This link requires a public HTTPS deployment. The repository contains the App service and Docker Compose configuration, but the maintainer still needs to create the GitHub App, configure a domain, and store the service secrets. See [GitHub App deployment](docs/github-app.md).
+
+## Personal Docker deployment
 
 On Windows 11, install and start [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/), then run this in PowerShell 7:
 
@@ -30,7 +42,7 @@ docker compose run --rm -it pr-reader auth-codex
 docker compose up -d
 ~~~
 
-The inbox binds to `127.0.0.1` and has no sign-in. Do not expose its port to the public internet. Each teammate can deploy their own instance; a shared cloud service needs separate authentication, repository authorization, and quota controls.
+The inbox binds to `127.0.0.1` and has no sign-in, so it is intended for personal use on your own computer. It is not the public installation entry; shared team use should deploy the GitHub App service with authentication, repository authorization, and quota controls.
 
 ## Install
 
@@ -43,15 +55,15 @@ uv tool install .
 pr-reader doctor
 ~~~
 
-Alternatively, install with python -m pip install . in a virtual environment, or run python -m pr_reader from the source directory. There are no third-party Python runtime dependencies. This project is not published on PyPI.
+Alternatively, install with python -m pip install . in a virtual environment, or run python -m pr_reader from the source directory. The CLI has no third-party runtime dependencies; the hosted App entry adds the optional `.[app]` dependency. This project is not published on PyPI.
 
 Reuse your existing GitHub and Codex authentication. First-time GitHub CLI users should run gh auth login. The application does not require its own token or a new AI provider configuration.
 
-## Automatic PR summaries
+## Self-hosted entry: GitHub Actions
 
 The repository includes `.github/workflows/pr-reader-review.yml` and a reusable `.github/actions/pr-reader` composite action. Copy the workflow into your repository and add an `OPENAI_API_KEY` Actions secret under Settings → Secrets and variables → Actions. The workflow calls the action using a full pinned commit SHA; on each opened, reopened, synchronized, or ready-for-review pull request, it installs PR Reader, generates an explanation, and creates or updates one `PR Reader summary` comment.
 
-This MVP uses the repository's GitHub Actions instead of a public server or GitHub App. It uses `pull_request_target` and never checks out or executes PR code. PR title, body, and diff are sent to your configured remote Codex/model service. The workflow writes one summary comment and never approves, requests changes, merges, or pushes code. Repository members run automatically; external contributor PRs require a maintainer to add the `pr-reader-review` label.
+This option uses the target repository's GitHub Actions and is suitable for maintainers who want to own the AI key and workflow permissions. It uses `pull_request_target` and never checks out or executes PR code. PR title, body, and diff are sent to your configured remote Codex/model service. The workflow writes one summary comment and never approves, requests changes, merges, or pushes code. Repository members run automatically; external contributor PRs require a maintainer to add the `pr-reader-review` label.
 
 Setup: copy `.github/workflows/pr-reader-review.yml` into the target repository's `.github/workflows/` directory, add `OPENAI_API_KEY`, allow Actions to write Issues/PR comments, and open a pull request. Add the `pr-reader-review` label to external contributor PRs. Repeated pushes update the existing bot comment instead of creating a new one. Model costs depend on your API provider. Without `OPENAI_API_KEY`, analysis is skipped.
 

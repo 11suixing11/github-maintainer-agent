@@ -65,6 +65,8 @@ def build_parser() -> argparse.ArgumentParser:
     add_host_argument(watch)
     watch.add_argument("--root", default=".", help="本地收件箱的数据目录（默认当前目录）")
 
+    subparsers.add_parser("app", help="运行 GitHub App webhook 服务")
+
     serve = subparsers.add_parser("serve", help="打开已有报告的本地收件箱，不调用 GitHub 或 AI")
     serve.add_argument("--port", type=int, default=DEFAULT_INBOX_PORT, help="端口（默认 8787）")
     add_host_argument(serve)
@@ -168,10 +170,31 @@ def doctor_command(args: argparse.Namespace) -> int:
     return 0 if result["ok"] else 1
 
 
+def app_command(args: argparse.Namespace) -> int:
+    try:
+        from .app_server import run_app
+    except ModuleNotFoundError as exc:
+        if exc.name == "jwt":
+            raise PrReaderError(
+                "GitHub App mode requires the optional dependency; "
+                "install with pip install .[app]"
+            ) from exc
+        raise
+
+    return run_app()
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        commands = {"scan": scan_command, "inspect": inspect_command, "watch": watch_command, "serve": serve_command, "doctor": doctor_command}
+        commands = {
+            "scan": scan_command,
+            "inspect": inspect_command,
+            "watch": watch_command,
+            "serve": serve_command,
+            "doctor": doctor_command,
+            "app": app_command,
+        }
         return commands[args.command](args)
     except (PrReaderError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)

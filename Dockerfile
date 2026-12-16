@@ -23,7 +23,7 @@ RUN python -m venv /opt/venv
 WORKDIR /opt/pr-reader
 COPY pyproject.toml README.md LICENSE MANIFEST.in ./
 COPY pr_reader ./pr_reader
-RUN pip install --no-cache-dir . \
+RUN pip install --no-cache-dir ".[app]" \
     && npm install --global --no-fund --no-audit @openai/codex@${CODEX_VERSION}
 
 RUN addgroup --system prreader \
@@ -36,6 +36,6 @@ RUN chmod 755 /usr/local/bin/pr-reader-docker
 
 USER prreader
 WORKDIR /workspace
-EXPOSE 8787
+EXPOSE 8787 8080
 ENTRYPOINT ["pr-reader-docker"]
 CMD ["watch"]

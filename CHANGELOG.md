@@ -2,6 +2,10 @@
 
 ## 未发布
 
+- 增加可安装的 GitHub App 服务：普通用户通过 GitHub 安装页选择仓库，服务接收 PR webhook 并自动更新一条中文总结评论。
+- GitHub App 使用短期 installation token、HMAC Webhook 校验、SQLite 去重队列和 HEAD 变化检查；远程 AI Key 只保存在部署者环境。
+- 增加 GitHub App Docker Compose 配置、部署文档和 `.env.app.example`，保留 Actions 与本地 Docker 自托管入口。
+
 - 增加可复用 GitHub Actions Composite Action：自动分析 PR 并幂等更新总结评论，外部仓库只需复制 workflow。
 - 工作流不检出或执行 PR 代码；使用完整 SHA 固定 Action，外部贡献者 PR 需维护者加标签后才触发。
 - 评论只更新标记归属 `github-actions[bot]` 的留言，不自动批准、要求修改、合并或推送代码。

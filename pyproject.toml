@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "github-maintainer-agent"
 version = "0.3.0"
-description = "Read-only GitHub pull request explanations with your configured Codex CLI"
+description = "Plain-language GitHub pull request explanations for CLI and GitHub App"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -25,7 +25,8 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8,<10", "build>=1.2,<2"]
+dev = ["pytest>=8,<10", "build>=1.2,<2", "PyJWT[crypto]>=2.10,<3"]
+app = ["PyJWT[crypto]>=2.10,<3"]
 
 [project.scripts]
 pr-reader = "pr_reader.cli:main"

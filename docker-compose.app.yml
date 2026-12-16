@@ -1,0 +1,40 @@
+services:
+  pr-reader-app:
+    build:
+      context: .
+    image: pr-reader-app:local
+    command: ["app"]
+    env_file:
+      - path: .env.app
+        required: true
+    environment:
+      PR_READER_APP_PORT: 8080
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - pr-reader-app-data:/data
+    secrets:
+      - github_app_private_key
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    init: true
+    restart: unless-stopped
+    pids_limit: 256
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    healthcheck:
+      test: [CMD-SHELL, "curl --fail --silent http://127.0.0.1:8080/healthz > /dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  pr-reader-app-data:
+
+secrets:
+  github_app_private_key:
+    file: ./secrets/github-app-private-key.pem
