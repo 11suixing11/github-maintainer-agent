@@ -1,22 +1,32 @@
 # PR Reader
 
-**Understand a pull request, starting with one plain sentence.**
+**Read a pull request and follow what changes after the first review.**
 
-[简体中文](README.md) · [Contributing](CONTRIBUTING.md) · [Security and data handling](SECURITY.md)
+[简体中文](README.md) · [Architecture](docs/architecture.md) · [Validation notes](docs/validation-2026-12-16.md) · [Contributing](CONTRIBUTING.md) · [Data handling](SECURITY.md)
 
-PR Reader helps teams reduce the time needed to read pull requests. A maintainer deploys the GitHub App service once; regular users sign in to GitHub, choose repositories, and receive an automatic plain-language summary on each pull request. GitHub Actions and local Docker remain available for self-hosted use.
+Use `inspect` to see the author, files and check results. Run `scan` for an explanation in English or Chinese. With `watch`, new commits trigger a fresh report in a local inbox organized by repository and PR number.
 
-## Recommended entry: install the GitHub App
+## Try a real pull request
 
-If you only want automatic summaries for your repositories, open the installation link provided by the maintainer:
+[Drawnix #449](https://github.com/plait-board/drawnix/pull/449) fixed middle-button panning while drawing or erasing. You can inspect it with Python 3.11+ and an authenticated [GitHub CLI](https://cli.github.com/).
 
-~~~text
-https://your-service.example.com/install
+~~~shell
+git clone https://github.com/11suixing11/github-maintainer-agent.git
+cd github-maintainer-agent
+python -m pr_reader inspect https://github.com/plait-board/drawnix/pull/449 --lang en
 ~~~
 
-Sign in to GitHub and choose all repositories or selected repositories. PR Reader receives pull request events, reads metadata, files, reviews, and checks, calls the maintainer-configured remote AI service, and creates or updates one summary comment. You do not need Python, Docker, GitHub CLI, a personal GitHub token, or an AI key.
+Look at the three files under `FILES`. Of the 129 added lines, 124 are regression tests. The drawing and erasing handlers account for just five additions and three deletions.
 
-This link requires a public HTTPS deployment. The repository contains the App service and Docker Compose configuration, but the maintainer still needs to create the GitHub App, configure a domain, and store the service secrets. See [GitHub App deployment](docs/github-app.md).
+If this is your first time using GitHub CLI, run `gh auth login` first. The example only reads from GitHub. It makes no model requests and posts no comments.
+
+For an explanation, configure [Codex CLI](https://developers.openai.com/codex/cli/) and replace `inspect` with `scan`. This sends PR content to the configured model provider and may incur charges. Check the code and run the tests before making a review decision.
+
+## Self-host a GitHub App for your team
+
+This repository provides the App source and Docker Compose configuration. There is no public installation link. A maintainer must first [deploy the service](docs/github-app.md) with a public HTTPS endpoint and configure the GitHub App and model provider.
+
+Once deployed, share the `/install` URL on your own domain. Team members choose repositories on GitHub. The service processes PR events and sends change details, reviews and check results to the configured model. It creates or updates a single summary comment per PR.
 
 ## Personal Docker deployment
 

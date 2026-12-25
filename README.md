@@ -1,12 +1,26 @@
 # PR Reader
 
-**从一句话开始，读懂每一个 Pull Request。**
+**看懂一条 PR，跟上它后来的每一次修改。**
 
-[English](README.en.md) · [架构与限制](docs/architecture.md) · [参与开发](CONTRIBUTING.md) · [数据处理](SECURITY.md)
+[English](README.en.md) · [架构与限制](docs/architecture.md) · [验证记录](docs/validation-2026-12-16.md) · [参与开发](CONTRIBUTING.md) · [数据处理](SECURITY.md)
 
-PR Reader 是一个帮助团队降低 PR 阅读成本的 GitHub 工具。维护者部署一次 GitHub App 服务后，普通用户只需登录 GitHub、选择仓库，之后每个 PR 自动得到一条中文改动总结。项目也保留 GitHub Actions 和本地 Docker 两种自托管入口。
+`inspect` 先列出作者、改动文件和检查状态。想知道这些改动会影响谁，可以用 `scan` 生成中文或英文解释。用 `watch` 跟踪新提交，报告会按仓库和 PR 编号保存在本地。
 
-适合独立开发者和小项目维护者阅读不熟悉的改动、跟进外部贡献，也适合只想先搞清楚发生了什么的学习者。它帮助理解代码，不代替代码审查或测试。
+## 先读一条真实的 PR
+
+试试 [Drawnix #449](https://github.com/plait-board/drawnix/pull/449)。它修复了画笔和橡皮模式下不能用鼠标中键平移画布的问题。准备好 Python 3.11+ 和已登录的 [GitHub CLI](https://cli.github.com/) 后，在终端运行下面三行。
+
+~~~shell
+git clone https://github.com/11suixing11/github-maintainer-agent.git
+cd github-maintainer-agent
+python -m pr_reader inspect https://github.com/plait-board/drawnix/pull/449
+~~~
+
+你会看到 3 个文件，合计新增 129 行、删除 3 行。其中 124 行是回归测试，画笔和橡皮两个文件只新增了 5 行。
+
+首次使用 GitHub CLI 可先运行 `gh auth login`。`inspect` 只读取 GitHub 信息，不调用模型，也不在 PR 下留言。
+
+需要解释时，再配置 [Codex CLI](https://developers.openai.com/codex/cli/)，把上面的 `inspect` 换成 `scan`。这会把 PR 内容发给你配置的模型服务，可能产生费用。报告不能替代代码审查或测试。
 
 ## 能做什么
 
@@ -21,17 +35,11 @@ PR Reader 是一个帮助团队降低 PR 阅读成本的 GitHub 工具。维护�
 
 CLI 的基础运行时只依赖 Python 标准库，不安装本地模型。GitHub App 模式使用远程 AI API 和 SQLite 任务队列；本地命令与 Docker 收件箱适合个人自托管。
 
-## 推荐入口：安装 GitHub App
+## 团队自托管 GitHub App
 
-如果你只是想让自己的仓库自动生成 PR 总结，直接打开项目维护者提供的安装链接：
+维护者先按 [GitHub App 部署文档](docs/github-app.md) 配置公网 HTTPS、应用权限和模型服务。仓库提供应用源码和 Docker Compose 配置，没有公共安装链接。
 
-~~~text
-https://你的服务域名/install
-~~~
-
-登录 GitHub 后选择全部仓库或指定仓库。之后 PR Reader 会接收 PR 事件，读取 PR 的元数据、文件清单、审查和 CI 状态，调用维护者配置的远程 AI 服务，并在 PR 下创建或更新一条总结评论。你不需要安装 Python、Docker、GitHub CLI，也不需要填写 GitHub Token 或 AI Key。
-
-这条安装链接依赖维护者已经部署公网 HTTPS 服务。当前代码仓库包含完整的 App 服务和 Docker Compose 配置，但还没有替维护者创建 GitHub App、配置域名或托管密钥。部署者请看 [GitHub App 部署文档](docs/github-app.md)。
+部署完成后，维护者把自己站点的 `/install` 地址发给团队。成员通过 GitHub 选择授权仓库，无需在本地安装工具。收到 PR 事件后，服务读取改动、评审和检查状态，调用维护者配置的远程模型，在 PR 下创建或更新一条总结评论。
 
 ## 自托管入口：GitHub Actions
 
@@ -79,9 +87,11 @@ docker compose up -d
 
 Docker Compose 默认仅把页面绑定到本机 `127.0.0.1`，收件箱没有账号系统，适合个人在自己的电脑阅读多个仓库。它不是公共安装入口；团队共享使用请部署 GitHub App 服务并配置登录、仓库授权和资源限额。
 
-传统源码安装也可使用 Python 3.11+、[GitHub CLI](https://cli.github.com/)，AI 解释还需要已配置的 [Codex CLI](https://developers.openai.com/codex/cli/)。
+## 安装独立命令
 
-从源码安装独立命令（推荐使用 uv）：
+本地命令需要 Python 3.11+、[GitHub CLI](https://cli.github.com/)，AI 解释还需要已配置的 [Codex CLI](https://developers.openai.com/codex/cli/)。
+
+使用 uv 安装后，可在任意目录使用 `pr-reader`。
 
 ~~~powershell
 git clone https://github.com/11suixing11/github-maintainer-agent.git
@@ -101,7 +111,7 @@ pr-reader doctor
 pr-reader inspect https://github.com/11suixing11/mindnotes-pro/pull/201
 ~~~
 
-doctor 不发起付费模型调用，也不能证明模型连接可用。只有 scan/watch 会调用 AI。
+`doctor` 检查命令行依赖与 GitHub 连接，不发起模型请求。运行 `scan` 或 `watch` 时才需要配置模型。
 
 ## 读一个 PR
 
