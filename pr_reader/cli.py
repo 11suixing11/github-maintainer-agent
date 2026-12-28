@@ -54,6 +54,11 @@ def build_parser() -> argparse.ArgumentParser:
             subparser.add_argument("--archive", action="store_true", help="将报告保存到本地收件箱")
             subparser.add_argument("--root", default=".", help="本地收件箱的数据目录（默认当前目录）")
 
+    reminders = subparsers.add_parser("reminders", help="查看当前 GitHub 账号要跟进的 PR")
+    reminders.add_argument("--format", choices=("json", "text"), default="json", help="输出格式（默认 json，供磁贴读取）")
+    reminders.add_argument("--output", "-o", help="写入文件，默认输出到标准输出")
+    reminders.add_argument("--explain", metavar="URL", help="按需用 Codex 提炼一个公开 PR 的评审意见")
+
     watch = subparsers.add_parser("watch", help="监控新 PR 与新提交，自动更新本地报告")
     watch.add_argument("--config", default="config.toml", help="TOML 配置路径（默认 config.toml）")
     watch.add_argument("--interval", type=int, help="轮询间隔秒数，至少 10")
@@ -170,6 +175,14 @@ def doctor_command(args: argparse.Namespace) -> int:
     return 0 if result["ok"] else 1
 
 
+def reminders_command(args: argparse.Namespace) -> int:
+    from .reminders import export
+
+    require_gh()
+    export(args.output, args.explain, args.format)
+    return 0
+
+
 def app_command(args: argparse.Namespace) -> int:
     try:
         from .app_server import run_app
@@ -191,6 +204,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "scan": scan_command,
             "inspect": inspect_command,
             "watch": watch_command,
+            "reminders": reminders_command,
             "serve": serve_command,
             "doctor": doctor_command,
             "app": app_command,

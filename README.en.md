@@ -2,7 +2,7 @@
 
 **Read a pull request and follow what changes after the first review.**
 
-[简体中文](README.md) · [Architecture](docs/architecture.md) · [Validation notes](docs/validation-2026-12-16.md) · [Contributing](CONTRIBUTING.md) · [Data handling](SECURITY.md)
+[简体中文](README.md) · [Download](https://github.com/11suixing11/github-maintainer-agent/releases/latest) · [Changelog](CHANGELOG.md) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [Data handling](SECURITY.md)
 
 Use `inspect` to see the author, files and check results. Run `scan` for an explanation in English or Chinese. With `watch`, new commits trigger a fresh report in a local inbox organized by repository and PR number.
 
@@ -21,6 +21,18 @@ Look at the three files under `FILES`. Of the 129 added lines, 124 are regressio
 If this is your first time using GitHub CLI, run `gh auth login` first. The example only reads from GitHub. It makes no model requests and posts no comments.
 
 For an explanation, configure [Codex CLI](https://developers.openai.com/codex/cli/) and replace `inspect` with `scan`. This sends PR content to the configured model provider and may incur charges. Check the code and run the tests before making a review decision.
+
+## What needs my attention today?
+
+With GitHub CLI signed in, run the following from this checkout.
+
+~~~shell
+python -m pr_reader reminders --format text
+~~~
+
+The read-only list separates your next actions from items waiting on others. It includes evidence, a suggested step and a link to each PR. For example, several PRs can share one upstream Playwright issue while each still needs your own confirmation. Guidance is currently in Chinese. No desktop app or model is required.
+
+Alternatively, download a wheel from [Releases](https://github.com/11suixing11/github-maintainer-agent/releases/latest), install it in a virtual environment with `python -m pip install PATH_TO_WHEEL` and run `pr-reader reminders --format text`.
 
 ## Self-host a GitHub App for your team
 
@@ -124,12 +136,26 @@ New head commits trigger updated reports. The default budget is two attempted PR
 
 Reports are stored under reports/OWNER/REPOSITORY/NUMBER.md, with an index at state/state.json. Run only one writer per data directory; a read-only inbox can run alongside it. Existing 0.2 report paths remain readable through their index.
 
+## GitHub reminders
+
+Run `python -m pr_reader reminders` with an authenticated GitHub CLI to read a JSON snapshot of the current github.com account. This command uses no model by default. The snapshot can contain private repository names, titles and feedback. Only use `--output FILE` if you want a local copy.
+
+Each refresh reads up to 30 recently updated open PRs per group (authored by you, requesting your review, or mentioning you) and 10 recently updated closed or merged PRs involving you. The feed combines duplicate PRs and flags truncated open lists with `partial`. Feedback and checks have separate sampling limits.
+
+Each task includes a `guide` with an action, evidence, next step and navigation target. Version 2 feeds group related tasks by `group` while retaining per-task IDs and event marks. Unchecked author declarations remain separate from CI work. The widget excludes upstream waits from its badge.
+
+For matching npm updates, the reader can verify deleted files on the live target branch or compare JSON changes against a shared base. It reads a bounded set of public Actions logs in memory to identify Playwright runner incompatibility and npm lockfile mismatches. An upstream wait requires matching failures and a separate open proposal that only changes the affected workflow runner. Missing evidence keeps the manual check visible. The reader never executes PR code or includes raw logs in the feed.
+
+If you already have DFACM Reminders 0.6.0 with GitHub support, run `python scripts/build_reminders.py "C:\Apps\DFACM-Reminders"` from this checkout, replacing the path with the folder containing the widget executable. Keep both generated files next to it and rebuild them if the local tool paths change. Start the widget and click **GitHub**. The Windows widget is distributed separately.
+
+For an open public PR, `reminders --explain URL` sends the title, recent published feedback, relevant paths and failed check names to the configured Codex service. The command makes a model request immediately and may incur charges. The widget asks first.
+
 ## Trust and limits
 
 - Local orchestration does not mean offline AI: PR content is sent to your configured Codex/AI service. inspect makes no model requests; serve reads local files only.
 - Workers use a temporary directory and a read-only sandbox. Explicit GitHub token environment variables are removed, but local credentials, MCP tools, plugins, or hooks in your Codex configuration are not fully isolated. See [SECURITY.md](SECURITY.md).
 - The default CLI and self-hosted inbox use read-only GitHub calls. The optional Actions workflow writes one bot summary comment, but does not approve, request changes, merge PRs, or push code.
-- Only github.com is supported. Polling reads at most 100 open and 15 recently closed PRs per repository per cycle. Body/review/CI-only changes do not trigger new analysis.
+- Only github.com is supported. Each `watch` cycle reads at most 100 open and 15 recently closed PRs per repository. Body, review or CI changes alone do not trigger a new report.
 - Metadata and diffs are separate requests, not an atomic commit snapshot. Reports are explanations, not audit evidence or merge recommendations.
 
 ## Develop

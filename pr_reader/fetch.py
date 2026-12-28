@@ -8,6 +8,7 @@ to GitHub.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from typing import Any, Callable
@@ -73,6 +74,7 @@ def run_command(
             timeout=timeout,
             env=env,
             cwd=cwd,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
             check=False,
         )
     except subprocess.TimeoutExpired as exc:

@@ -6,6 +6,9 @@ __pycache__
 .pytest_cache
 build
 dist
+target
+pr-reader.pyz
+pr-reader.runtime.json
 *.egg-info
 reports
 state

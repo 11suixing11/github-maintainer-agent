@@ -48,6 +48,7 @@ def run_codex(
     model: str | None = None,
     effort: str | None = None,
     timeout: int = DEFAULT_TIMEOUT_SECONDS,
+    ephemeral: bool = False,
     runner: Callable[..., subprocess.CompletedProcess[str]] = run_command,
 ) -> str:
     """Send the prompt to codex exec and return its final report text."""
@@ -69,6 +70,8 @@ def run_codex(
             "-C",
             scratch,
         ]
+        if ephemeral:
+            command.extend(["--ephemeral", "-c", "mcp_servers={}", "-c", "features.shell_tool=false"])
         if model:
             command.extend(["--model", model])
         if effort:

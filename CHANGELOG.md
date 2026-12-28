@@ -1,6 +1,10 @@
 # 更新记录
 
-## 未发布
+## 0.4.0 — 2026-12-28
+
+- 新增 `pr-reader reminders --format text`。把本人提交、受邀评审、被提及的开放 PR 按操作分组，逐项显示理由、下一步和原链接。默认 JSON 继续供桌面磁贴读取。
+- 检查目标分支是否仍保留依赖清单，识别部分 npm 锁文件错误和 Playwright 环境问题。相同上游问题可以聚合，个人复核声明仍各自保留。
+- 读取提醒默认不调用模型。仅对公开且仍开放的 PR 支持主动运行 `reminders --explain URL`。
 
 - 增加可安装的 GitHub App 服务：普通用户通过 GitHub 安装页选择仓库，服务接收 PR webhook 并自动更新一条中文总结评论。
 - GitHub App 使用短期 installation token、HMAC Webhook 校验、SQLite 去重队列和 HEAD 变化检查；远程 AI Key 只保存在部署者环境。

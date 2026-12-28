@@ -7,7 +7,7 @@ one, archiving plain-language reports and serving a local web inbox.
 The CLI and local inbox use read-only GitHub calls; the optional hosted App and Actions entry can publish one summary comment.
 """
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 
 class PrReaderError(Exception):

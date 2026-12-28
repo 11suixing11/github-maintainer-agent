@@ -7,6 +7,7 @@
 - GitHub CLI 使用你现有的登录态，获取账号本来就有权访问的 PR 元数据和 diff。
 - GitHub App 模式使用用户在安装页面选择的仓库权限，通过短期 installation token 读取 PR 元数据、文件、审查和 Checks，并写入一条 Issue/PR 总结评论。服务不要求用户提交个人 GitHub Token。
 - inspect 只访问 GitHub，不调用 Codex。serve 只读取本地报告，不访问 GitHub 或 AI。
+- reminders 通过 GitHub CLI 只读查询账号涉及的 PR、评审、检查和部分文件。诊断仅在内存中读取有上限的公开作业日志。导出可能包含私有项目和评审意见，请妥善保管。显式运行 `reminders --explain URL` 会把开放公开 PR 的标题、已发布的反馈摘录、路径和失败检查名发给配置的模型服务。
 - scan 和 watch 会把 PR 元数据、正文、审查意见、文件清单及预算内的 diff 交给 Codex CLI。Codex 按你现有配置调用 AI 服务，可能将这些内容发送到远端 API。
 - 报告和监控索引保存在本机。工具没有自建的遥测或上传后端。Codex 和 AI 服务自身的数据保留、日志、钩子等行为取决于其配置与政策。
 - GitHub App 模式会在维护者部署的服务中保存 SQLite 任务状态和错误摘要；PR 内容会发送给部署者配置的远程 AI API。部署者应在服务页面说明数据处理、保留期限和费用规则。
@@ -18,7 +19,7 @@
 
 这不是凭据隔离或提示注入防护的完整保证。Codex 仍沿用你的认证、模型、服务配置；本机的 GitHub CLI 配置、已配置的 MCP、插件及钩子可能仍然可访问。只读沙箱也不能证明所有扩展工具都无法写入。请使用你信任的 Codex 配置；有严格隔离要求时，在独立配置的开发容器或专用账号中运行。
 
-默认 CLI 自己的 GitHub 调用仅为 gh pr list/view/diff 和 doctor 的 gh api user，不包含评论、合并、标签、代码推送等写入路径。可选的 `.github/workflows/pr-reader-review.yml` 是例外：它使用工作流的 `GITHUB_TOKEN` 读取 PR，并通过 `scripts/post_pr_review.py` 创建或更新一条固定标记的 Issue/PR 评论；它不批准、要求修改、合并或推送代码。
+本地阅读命令通过 GitHub CLI 只读查询 GitHub。可选的 `.github/workflows/pr-reader-review.yml` 使用工作流的 `GITHUB_TOKEN` 读取 PR，并通过 `scripts/post_pr_review.py` 创建或更新一条固定标记的 Issue/PR 评论。它不会批准、要求修改、合并或推送代码。
 
 GitHub App 的写入范围限于 Issue/PR 评论；代码仓库权限、合并权限和 Actions 管理权限不属于 App 所需范围。
 

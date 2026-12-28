@@ -2,7 +2,7 @@
 
 **看懂一条 PR，跟上它后来的每一次修改。**
 
-[English](README.en.md) · [架构与限制](docs/architecture.md) · [验证记录](docs/validation-2026-12-16.md) · [参与开发](CONTRIBUTING.md) · [数据处理](SECURITY.md)
+[English](README.en.md) · [下载](https://github.com/11suixing11/github-maintainer-agent/releases/latest) · [更新记录](CHANGELOG.md) · [架构与限制](docs/architecture.md) · [参与开发](CONTRIBUTING.md) · [数据处理](SECURITY.md)
 
 `inspect` 先列出作者、改动文件和检查状态。想知道这些改动会影响谁，可以用 `scan` 生成中文或英文解释。用 `watch` 跟踪新提交，报告会按仓库和 PR 编号保存在本地。
 
@@ -22,6 +22,18 @@ python -m pr_reader inspect https://github.com/plait-board/drawnix/pull/449
 
 需要解释时，再配置 [Codex CLI](https://developers.openai.com/codex/cli/)，把上面的 `inspect` 换成 `scan`。这会把 PR 内容发给你配置的模型服务，可能产生费用。报告不能替代代码审查或测试。
 
+## 今天有哪些 PR 需要我处理？
+
+登录 GitHub CLI 后，在仓库根目录运行下面的命令。无需配置模型或安装桌面磁贴。
+
+~~~shell
+python -m pr_reader reminders --format text
+~~~
+
+列表按「需要你处理」和「等待中」分组。每项都有判断依据、建议操作和原 PR 链接。例如，三个 PR 都因为相同的 Playwright 环境问题失败时，若能核实上游已有对应的修复提案，就只跟踪一组上游进度。需要本人确认的声明会单独保留。
+
+也可以从 [Releases](https://github.com/11suixing11/github-maintainer-agent/releases/latest) 下载 wheel，在虚拟环境里用 `python -m pip install 下载的文件.whl` 安装，之后直接使用 `pr-reader reminders --format text`。
+
 ## 能做什么
 
 | 命令 | 用途 | 需要什么 |
@@ -29,6 +41,7 @@ python -m pr_reader inspect https://github.com/plait-board/drawnix/pull/449
 | inspect | 读取 PR 事实与文件清单，不调用 AI | GitHub CLI |
 | scan | 中文或英文解释，输出文本/JSON，可保存到收件箱 | GitHub CLI + Codex CLI |
 | watch | 监控新 PR 和新提交，自动更新报告与近期关闭状态 | GitHub CLI + Codex CLI |
+| reminders | 查看当前账号需要跟进的 PR，供桌面待办读取 | GitHub CLI，按需提炼时另需 Codex CLI |
 | serve | 搜索、筛选、阅读和下载本地已有报告 | 只需要本工具 |
 | doctor | 检查依赖版本和 GitHub 连接，不调用 AI | 检查现有环境 |
 | app | 运行 GitHub App Webhook 服务 | `.[app]`、公网 HTTPS 和 GitHub App 配置 |
@@ -111,7 +124,7 @@ pr-reader doctor
 pr-reader inspect https://github.com/11suixing11/mindnotes-pro/pull/201
 ~~~
 
-`doctor` 检查命令行依赖与 GitHub 连接，不发起模型请求。运行 `scan` 或 `watch` 时才需要配置模型。
+`doctor` 检查命令行依赖与 GitHub 连接，不发起模型请求。`scan`、`watch` 和 `reminders --explain` 需要配置模型。
 
 ## 读一个 PR
 
@@ -171,12 +184,33 @@ pr-reader watch --config config.toml --root ./inbox --once
 
 watch 在 PR 有新提交时按 head SHA 更新报告。默认每轮跨所有仓库最多尝试 2 个 PR，失败尝试也占预算；可用 --max-per-cycle 调整。每完成一份报告即保存索引；Ctrl+C 后可重启继续。--once 适合手动同步或计划任务，存在分析/开放列表读取错误时返回非零状态。
 
+## GitHub 协作提醒
+
+在已登录 `gh` 的电脑上执行 `python -m pr_reader reminders`，可获取当前 github.com 账号的 JSON 快照。默认通过标准输出交给磁贴，读取过程中不调用模型，也不向 GitHub 写入数据。`--output 路径` 会把快照写入文件，可能包含私有仓库名、标题和评审摘录，请勿公开。
+
+每次分别读取最近更新的本人开放 PR、请求自己评审和提及自己的开放 PR 各至多 30 条，另取最近参与的 10 条已关闭或合并的 PR。开放列表超出范围时 `partial` 为真。评审、评论和检查只取近期或有限条目，判断结果以原 PR 为准。
+
+每个任务的 `guide` 给出动作、依据、下一步、检查信息和跳转目标。有分组时快照为第 2 版。每个任务保留自己的 `id` 与 `event`，同组共享 `group`。待办数量按有未处理事件的组统计。作者声明和上游问题可同时出现在同一 PR 上，未勾选的声明只提示本人核对。
+
+- 对于仅改 npm 清单及可选锁文件的 Dependabot 或 Renovate 更新，先查目标分支当前提交及文件。原文件全部消失且存在合并冲突时，提醒确认旧版维护范围。对仍在相同基准、相同路径的可合并更新，最多核对两对 JSON 字段差异。文件不全时仅建议对照。
+- 只在最新提交只有一个明确失败步骤时强化诊断。每次最多核对 12 个失败检查，仅从公开仓库读取最多 6 个相关 Actions 作业的有限日志。仅在内存中匹配 Playwright 环境不兼容和 npm 锁文件不一致，不把日志写进快照。相同的 Playwright 报错会核对同一分支的开放修复提案，确认只改变对应工作流的运行环境后再归入“等上游”。读取失败、存在其他失败或上游提案消失时保留人工排查。程序不执行 PR 中的代码。
+
+**可选的桌面接入**　如果你已有支持 GitHub 的 DFACM Reminders 0.6.0，在本仓库根目录执行下面的命令，把参数换成磁贴 EXE 的目录。PR Reader 发布包不包含该 Windows 程序。
+
+~~~powershell
+python scripts/build_reminders.py "C:\Apps\DFACM-Reminders"
+~~~
+
+启动磁贴，点击首页的 **GitHub**。`pr-reader.pyz` 是独立的 Python 代码包，`pr-reader.runtime.json` 记录本机 Python 和命令行工具路径。更换电脑或移动解释器后重新生成这两个文件。
+
+仅对仍开放的公开 PR 提供 `reminders --explain URL`。直接运行此命令会立即请求已配置的 Codex 服务，可能产生费用。发送内容限于标题、近期评审及评论摘录、相关文件路径和失败检查名称，不含代码差异和未提交的行内评审草稿。磁贴会在每次调用前提示确认。
+
 ## 数据与边界
 
 - 本地的是运行流程、索引和收件箱。AI 仍使用你配置的服务，可能把 PR 内容发到远端 API；这不是离线 AI。
 - inspect 不调用模型；serve 只读本机文件。应用没有自建遥测服务。
 - Codex 在临时目录使用只读沙箱，并去掉显式 GitHub token 环境变量。但它沿用你的 Codex 配置，本地凭据、MCP、插件或钩子并未被完整隔离。详见 [SECURITY.md](SECURITY.md)。
-- 支持 github.com；每轮每仓库读取至多 100 个开放 PR 和最近 15 个关闭 PR。正文、审查或 CI 单独变化不会触发重新分析，可手动 scan 刷新。
+- 支持 github.com。`watch` 每轮每仓库读取至多 100 个开放 PR 和最近 15 个关闭 PR。正文、审查或 CI 单独变化不会触发报告重新分析，可手动 scan 刷新。
 - 元数据与 diff 不是事务性快照，报告不能作为严格绑定某个提交的安全审计证据。
 
 ## 开发与支持

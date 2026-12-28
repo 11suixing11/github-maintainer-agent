@@ -23,4 +23,7 @@ build/
 !.env.example
 !.env.app.example
 *.log
+target/
+pr-reader.pyz
+pr-reader.runtime.json
 docs/qa/
