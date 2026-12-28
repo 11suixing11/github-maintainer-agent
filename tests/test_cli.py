@@ -2,11 +2,24 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+
 import pytest
 
 from conftest import sample_pr
 from pr_reader import cli
 from pr_reader import fetch as fetch_mod
+
+
+def test_redirected_help_and_diagnostics_use_utf8_on_legacy_code_pages():
+    env = {**os.environ, "PYTHONIOENCODING": "gbk"}
+    cmd = [sys.executable, "-B", "-m", "pr_reader", "rereview"]
+    help_text = subprocess.run([*cmd, "--help"], capture_output=True, env=env, timeout=15)
+    assert help_text.returncode == 0 and "本地复审记录" in help_text.stdout.decode("utf-8")
+    error = subprocess.run(cmd, capture_output=True, env=env, timeout=15)
+    assert error.returncode == 1 and "请提供 PR URL" in error.stderr.decode("utf-8")
 
 
 def test_parser_requires_subcommand():
