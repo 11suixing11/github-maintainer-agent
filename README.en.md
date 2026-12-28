@@ -1,10 +1,10 @@
 # PR Reader
 
-**Read a pull request and follow what changes after the first review.**
+**What changed since your last review?**
 
 [简体中文](README.md) · [Download](https://github.com/11suixing11/github-maintainer-agent/releases/latest) · [Changelog](CHANGELOG.md) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [Data handling](SECURITY.md)
 
-Use `inspect` to see the author, files and check results. Run `scan` for an explanation in English or Chinese. With `watch`, new commits trigger a fresh report in a local inbox organized by repository and PR number.
+PR Reader groups the pull requests that need your attention and connects review feedback to subsequent changes in code and tests. An authenticated GitHub CLI is enough for these workflows. AI explanations are optional.
 
 ## Try a real pull request
 
@@ -21,6 +21,20 @@ Look at the three files under `FILES`. Of the 129 added lines, 124 are regressio
 If this is your first time using GitHub CLI, run `gh auth login` first. The example only reads from GitHub. It makes no model requests and posts no comments.
 
 For an explanation, configure [Codex CLI](https://developers.openai.com/codex/cli/) and replace `inspect` with `scan`. This sends PR content to the configured model provider and may incur charges. Check the code and run the tests before making a review decision.
+
+## Revisit a change request
+
+In [this discussion](https://github.com/plait-board/drawnix/pull/449#discussion_r3540838100) a reviewer suggested reusing `isMainPointer`. Compare the reviewed commit with the final PR head.
+
+~~~shell
+python -m pr_reader rereview https://github.com/plait-board/drawnix/pull/449 --since last-request --lang en
+~~~
+
+[The update](https://github.com/plait-board/drawnix/compare/4177018d7a97099c92d2c20c18b2c0227a3161ce...1dd2b7d27e751bc65665ab25ca3d0a9301a9fecf) spans one commit and four files (+8, −14). The earlier `inspect` summary covers the entire PR against its target branch. The original line in `utils.ts:38` changed. Added lines in `with-freehand-create.ts:68`, `with-freehand-erase.ts:70` and `pointer-button.spec.ts:43` mention the requested identifier. Check the behavior and assertions yourself. GitHub's thread resolution and code changes are reported independently.
+
+For your own reviews, use `pr-reader rereview URL --lang en`. The default baseline is your local checkpoint, followed by your most recent approval or change request. With neither, start with the full PR. When you finish reading, copy the printed `--mark-reviewed` command. It verifies the full head SHA and records it locally for your GitHub account and that PR. Use the same directory or pass `--root DIR` each time. This never submits a GitHub review.
+
+Use `--since FULL_SHA` for a one-off comparison or `--format json -o review.json` to export. Reading alone never advances the checkpoint. Up to 100 recent published reviews, 100 inline threads and 300 changed files are considered. Warnings flag potential truncation. If the old head is no longer an ancestor, inspect the full PR before marking a new checkpoint.
 
 ## What needs my attention today?
 
@@ -146,7 +160,7 @@ Each task includes a `guide` with an action, evidence, next step and navigation 
 
 For matching npm updates, the reader can verify deleted files on the live target branch or compare JSON changes against a shared base. It reads a bounded set of public Actions logs in memory to identify Playwright runner incompatibility and npm lockfile mismatches. An upstream wait requires matching failures and a separate open proposal that only changes the affected workflow runner. Missing evidence keeps the manual check visible. The reader never executes PR code or includes raw logs in the feed.
 
-If you already have DFACM Reminders 0.6.0 with GitHub support, run `python scripts/build_reminders.py "C:\Apps\DFACM-Reminders"` from this checkout, replacing the path with the folder containing the widget executable. Keep both generated files next to it and rebuild them if the local tool paths change. Start the widget and click **GitHub**. The Windows widget is distributed separately.
+If you already have DFACM Reminders with GitHub support, run `python scripts/build_reminders.py "C:\Apps\DFACM-Reminders"` from this checkout, replacing the path with the folder containing the widget executable. Keep both generated files next to it and rebuild them if the local tool paths change. Start the widget and click **GitHub**. The Windows widget is distributed separately. Use the CLI for incremental reviews.
 
 For an open public PR, `reminders --explain URL` sends the title, recent published feedback, relevant paths and failed check names to the configured Codex service. The command makes a model request immediately and may incur charges. The widget asks first.
 

@@ -1,10 +1,10 @@
 # PR Reader
 
-**看懂一条 PR，跟上它后来的每一次修改。**
+**上次评审提的问题，这次改到哪里了？**
 
 [English](README.en.md) · [下载](https://github.com/11suixing11/github-maintainer-agent/releases/latest) · [更新记录](CHANGELOG.md) · [架构与限制](docs/architecture.md) · [参与开发](CONTRIBUTING.md) · [数据处理](SECURITY.md)
 
-`inspect` 先列出作者、改动文件和检查状态。想知道这些改动会影响谁，可以用 `scan` 生成中文或英文解释。用 `watch` 跟踪新提交，报告会按仓库和 PR 编号保存在本地。
+PR Reader 帮你查看今天要处理的 PR，把上轮评审意见与后续提交放在一起，并标出需要复核的代码和测试位置。使用已登录的 GitHub CLI 就能完成这些操作。需要自然语言解释时可以单独调用 AI。
 
 ## 先读一条真实的 PR
 
@@ -21,6 +21,26 @@ python -m pr_reader inspect https://github.com/plait-board/drawnix/pull/449
 首次使用 GitHub CLI 可先运行 `gh auth login`。`inspect` 只读取 GitHub 信息，不调用模型，也不在 PR 下留言。
 
 需要解释时，再配置 [Codex CLI](https://developers.openai.com/codex/cli/)，把上面的 `inspect` 换成 `scan`。这会把 PR 内容发给你配置的模型服务，可能产生费用。报告不能替代代码审查或测试。
+
+## 上轮评审之后改了什么？
+
+继续用上面的例子。维护者在 [原讨论](https://github.com/plait-board/drawnix/pull/449#discussion_r3540838100) 中建议复用 `isMainPointer`。运行下面的命令，以最近一次要求修改的评审为起点。
+
+~~~shell
+python -m pr_reader rereview https://github.com/plait-board/drawnix/pull/449 --since last-request
+~~~
+
+[这轮增量](https://github.com/plait-board/drawnix/compare/4177018d7a97099c92d2c20c18b2c0227a3161ce...1dd2b7d27e751bc65665ab25ca3d0a9301a9fecf) 有 1 次提交，4 个文件，新增 8 行、删除 14 行。前面的 `inspect` 展示整个 PR 相对目标分支的改动，因此两份文件清单不同。
+
+| 复核位置 | 这次可以查到什么 |
+| --- | --- |
+| `utils.ts:38` | 原评审指向的行发生改动，GitHub 讨论已标为解决 |
+| `with-freehand-create.ts:68`、`with-freehand-erase.ts:70` | 画笔和橡皮的新增行都提到了 `isMainPointer` |
+| `pointer-button.spec.ts:43` | 测试文件也出现了这个名字，仍需核对断言覆盖的行为 |
+
+**跟踪自己评审的 PR**　直接运行 `pr-reader rereview PR链接`。优先使用你在本机确认的阅读位置。没有记录时，使用当前账号最近一次批准或要求修改所对应的提交。如果两者都没有，先看完整 PR 和现有讨论。看完后复制报告末尾带完整提交号的 `--mark-reviewed` 命令。它只在本机记录，不向 GitHub 提交评审。下次在相同目录运行就能看增量。
+
+可以用 `--root 目录` 固定记录位置，或用 `--since 40位提交号` 做一次临时比较。普通查看、临时比较和 `watch` 都不会改动阅读位置。支持 `--lang en` 和 `--format json -o review.json`。[复审范围与限制](docs/architecture.md#增量复审)
 
 ## 今天有哪些 PR 需要我处理？
 
@@ -39,6 +59,7 @@ python -m pr_reader reminders --format text
 | 命令 | 用途 | 需要什么 |
 | --- | --- | --- |
 | inspect | 读取 PR 事实与文件清单，不调用 AI | GitHub CLI |
+| rereview | 对照上轮评审以来的改动，查看原讨论、关联位置和检查状态 | GitHub CLI |
 | scan | 中文或英文解释，输出文本/JSON，可保存到收件箱 | GitHub CLI + Codex CLI |
 | watch | 监控新 PR 和新提交，自动更新报告与近期关闭状态 | GitHub CLI + Codex CLI |
 | reminders | 查看当前账号需要跟进的 PR，供桌面待办读取 | GitHub CLI，按需提炼时另需 Codex CLI |
@@ -195,7 +216,7 @@ watch 在 PR 有新提交时按 head SHA 更新报告。默认每轮跨所有仓
 - 对于仅改 npm 清单及可选锁文件的 Dependabot 或 Renovate 更新，先查目标分支当前提交及文件。原文件全部消失且存在合并冲突时，提醒确认旧版维护范围。对仍在相同基准、相同路径的可合并更新，最多核对两对 JSON 字段差异。文件不全时仅建议对照。
 - 只在最新提交只有一个明确失败步骤时强化诊断。每次最多核对 12 个失败检查，仅从公开仓库读取最多 6 个相关 Actions 作业的有限日志。仅在内存中匹配 Playwright 环境不兼容和 npm 锁文件不一致，不把日志写进快照。相同的 Playwright 报错会核对同一分支的开放修复提案，确认只改变对应工作流的运行环境后再归入“等上游”。读取失败、存在其他失败或上游提案消失时保留人工排查。程序不执行 PR 中的代码。
 
-**可选的桌面接入**　如果你已有支持 GitHub 的 DFACM Reminders 0.6.0，在本仓库根目录执行下面的命令，把参数换成磁贴 EXE 的目录。PR Reader 发布包不包含该 Windows 程序。
+**可选的桌面接入**　如果你已有支持 GitHub 的 DFACM Reminders，在本仓库根目录执行下面的命令，把参数换成磁贴 EXE 的目录。PR Reader 发布包不包含该 Windows 程序。增量复审从命令行启动。
 
 ~~~powershell
 python scripts/build_reminders.py "C:\Apps\DFACM-Reminders"

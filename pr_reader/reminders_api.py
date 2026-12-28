@@ -1,13 +1,12 @@
 """Read-only GraphQL transport for the local reminders feed."""
 from __future__ import annotations
 
-import json
 import os
 import re
 import subprocess
 from threading import Timer
 
-from . import PrReaderError
+from .github_read import fetch
 from .targets import validate_repository
 
 FIELDS = """
@@ -55,27 +54,6 @@ query($owner:String!, $name:String!, $number:Int!) {
   repository(owner:$owner,name:$name) { pullRequest(number:$number) { ...Card } }
 }
 """ + FIELDS
-
-
-def fetch(query: str, *, timeout: int = 38, **variables) -> dict:
-    try:
-        proc = subprocess.run(
-            ["gh", "api", "--hostname", "github.com", "graphql", "--input", "-"],
-            input=json.dumps({"query": query, "variables": variables}).encode(),
-            capture_output=True, timeout=timeout, env={**os.environ, "GH_PROMPT_DISABLED": "1"},
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise PrReaderError("GitHub 暂不可用，请检查网络和 gh 登录状态") from exc
-    if proc.returncode:
-        raise PrReaderError("GitHub 读取失败，请检查 gh auth status 和网络")
-    try:
-        response = json.loads(proc.stdout)
-    except ValueError as exc:
-        raise PrReaderError("GitHub 返回了无效数据") from exc
-    if not isinstance(response, dict) or response.get("errors") or not isinstance(response.get("data"), dict):
-        raise PrReaderError("GitHub 返回不完整，保留上次数据")
-    return response["data"]
 
 
 def job_log(repo: str, job: str) -> bytes:

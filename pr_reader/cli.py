@@ -42,13 +42,19 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="pr-reader", description="读懂 GitHub PR；读取事实、生成解释并保存到本地收件箱。")
     parser.add_argument("--version", action="version", version=f"pr-reader {__version__}")
     subparsers = parser.add_subparsers(dest="command", required=True)
-    for command, help_text in (("scan", "用 AI 解释一个 PR"), ("inspect", "仅读取 GitHub 事实，不调用 AI")):
+    for command, help_text in (("scan", "用 AI 解释一个 PR"), ("inspect", "仅读取 GitHub 事实，不调用 AI"),
+                               ("rereview", "对照上次评审后的改动和讨论，不调用 AI")):
         subparser = subparsers.add_parser(command, help=help_text)
         subparser.add_argument("url", nargs="?", help="https://github.com/OWNER/REPOSITORY/pull/NUMBER")
         subparser.add_argument("--repo", "-R", help="PR 所在仓库，格式 OWNER/REPOSITORY")
         subparser.add_argument("--pr", type=int, help="PR 编号；与 --repo 一起使用")
         subparser.add_argument("--lang", choices=SUPPORTED_LANGUAGES, default="zh", help="报告语言（默认 zh）")
         add_output_arguments(subparser)
+        if command == "rereview":
+            subparser.add_argument("--root", default=".", help="本地复审记录目录（默认当前目录）")
+            basis = subparser.add_mutually_exclusive_group()
+            basis.add_argument("--since", metavar="SHA|last-request", help="临时对照完整提交 SHA 或最近一次要求修改的评审")
+            basis.add_argument("--mark-reviewed", metavar="SHA", help="核对完整的当前 SHA 并在本机记录已阅读，不提交评审")
         if command == "scan":
             add_analysis_arguments(subparser)
             subparser.add_argument("--archive", action="store_true", help="将报告保存到本地收件箱")
@@ -108,6 +114,22 @@ def inspect_command(args: argparse.Namespace) -> int:
     require_gh()
     pr = fetch_pull_request(target.repository, target.number)
     emit_output(render_inspection(target, pr, args.lang), report_payload(target, pr), args.format, args.output)
+    return 0
+
+
+def rereview_command(args: argparse.Namespace) -> int:
+    from .rereview import read_review
+    from .review_output import render_review
+
+    target = resolve_target(args.url, args.repo, args.pr)
+    require_gh()
+    root = Path(args.root).resolve()
+    if args.mark_reviewed is not None and args.output and args.output != "-":
+        raise PrReaderError("记录阅读位置时请省略 --output。复审报告可单独导出。")
+    if args.output and args.output != "-" and Path(args.output).resolve().is_relative_to(root / "state"):
+        raise PrReaderError("请将复审报告保存在 state 目录之外，以免覆盖本地记录。")
+    report = read_review(target, root, since=args.since, mark=args.mark_reviewed)
+    emit_output(render_review(report, args.lang, args.root), report, args.format, args.output)
     return 0
 
 
@@ -203,6 +225,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         commands = {
             "scan": scan_command,
             "inspect": inspect_command,
+            "rereview": rereview_command,
             "watch": watch_command,
             "reminders": reminders_command,
             "serve": serve_command,

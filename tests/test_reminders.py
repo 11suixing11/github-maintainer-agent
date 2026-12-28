@@ -37,6 +37,8 @@ def test_lifecycle_even_when_no_commit(pr):
     assert one(pr, "mine")["event"] == request["event"]
     pr["headRefOid"] = "B"
     assert one(pr, "mine")["kind"] == "waiting"
+    text = reminders.render_tasks(reminders.snapshot(data(pr, "mine")))
+    assert "pr-reader rereview https://github.com/example/editor/pull/42 --since last-request" in text
     pr["reviews"]["nodes"].append(review("CHANGES_REQUESTED", "B"))
     assert one(pr, "mine")["event"] != request["event"]
     pr["reviews"]["nodes"].append(review("APPROVED", "B"))
@@ -150,6 +152,7 @@ def test_reminder_text_and_default_json(monkeypatch, capsys, pr):
     assert cli.main(["reminders", "--format", "text"]) == 0
     text = capsys.readouterr().out
     assert "需要你处理 · 1 组" in text and "https://github.com/example/editor/pull/42" in text
+    assert "pr-reader rereview https://github.com/example/editor/pull/42" in text
     assert "user-id" not in text
 
 

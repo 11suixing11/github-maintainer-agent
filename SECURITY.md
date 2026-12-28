@@ -7,6 +7,7 @@
 - GitHub CLI 使用你现有的登录态，获取账号本来就有权访问的 PR 元数据和 diff。
 - GitHub App 模式使用用户在安装页面选择的仓库权限，通过短期 installation token 读取 PR 元数据、文件、审查和 Checks，并写入一条 Issue/PR 总结评论。服务不要求用户提交个人 GitHub Token。
 - inspect 只访问 GitHub，不调用 Codex。serve 只读取本地报告，不访问 GitHub 或 AI。
+- rereview 只读查询已发布评审、行内讨论、提交差异和检查状态，不调用模型、不执行 PR 代码。比较时提交号会发送到对应的 GitHub 仓库。输出含评审摘录，可能涉及私有信息。`--mark-reviewed` 仅在本机 `state/reviews` 保存提交号、目标分支、时间和格式版本。账号和 PR 的组合摘要用于区分记录，请保护该目录。
 - reminders 通过 GitHub CLI 只读查询账号涉及的 PR、评审、检查和部分文件。诊断仅在内存中读取有上限的公开作业日志。导出可能包含私有项目和评审意见，请妥善保管。显式运行 `reminders --explain URL` 会把开放公开 PR 的标题、已发布的反馈摘录、路径和失败检查名发给配置的模型服务。
 - scan 和 watch 会把 PR 元数据、正文、审查意见、文件清单及预算内的 diff 交给 Codex CLI。Codex 按你现有配置调用 AI 服务，可能将这些内容发送到远端 API。
 - 报告和监控索引保存在本机。工具没有自建的遥测或上传后端。Codex 和 AI 服务自身的数据保留、日志、钩子等行为取决于其配置与政策。

@@ -13,6 +13,26 @@
 9. GitHub App 模式由 `pr_reader app` 提供 HTTP 服务：用户从 `/install` 进入 GitHub App 安装页并选择仓库；GitHub 发送 `pull_request` webhook，服务验证 HMAC 后按 repository、PR number 和 HEAD SHA 去重入队。
 10. App worker 使用 installation token 读取 PR、文件、reviews、Checks 和 diff，运行两个并行分析阶段与一个汇总阶段；提交评论前再次读取 HEAD，避免旧提交结果覆盖新提交。
 
+## 增量复审
+
+`rereview` 使用 `gh api` 查询当前账号、PR、评审、行内讨论和检查。默认读取 `--root` 下的 `state/reviews/<摘要>.json`。文件名由账号和 PR 的 GitHub 节点 ID 共同确定，与 `watch` 的索引分开。仅 `--mark-reviewed 完整SHA` 在核对当前提交后原子写入。目标分支改变时，旧记录需人工重新确认。
+
+未保存阅读位置时，自动选本人最近提交的批准或修改请求。普通评论、草稿和被撤销的评审不会自动成为起点。`--since last-request` 临时选所有评审人中最近一次要求修改的提交。`--since 完整SHA` 接受手工指定的祖先提交，使用者应确认该提交对应想看的版本。缺少起点时展示现有讨论与当前状态。
+
+对不同的两次提交，工具以固定提交号调用 GitHub Compare API。仅当旧提交是共同祖先且历史向前推进时才使用差异。比较结束后再次读取账号、PR、目标分支名和头提交，期间发生变化则停止输出。评审和检查取自首次查询，可能随后变化。统计包含两个提交之间的所有净改动，也可能包含同步目标分支带来的变化。
+
+| JSON 中的 `threads[].evidence` | 依据 |
+| --- | --- |
+| `lines_changed` | 原评论定位在起点提交右侧，原行范围与补丁中删除或替换的行相交 |
+| `file_changed` | 路径出现在差异中，缺少可靠的原行改动证据 |
+| `no_file_delta` | 该路径未出现在本次净改动清单中，仍需查看讨论回复 |
+| `on_head` | 原评论已经针对当前提交 |
+| `unknown` | 无可用基准，或清单可能不完整 |
+
+`resolved`、`outdated` 和 `checks` 分别来自 GitHub。报告仅展示两端提交上有正文的已发布、未撤销评审，以及行内讨论的首条已发布意见。行内讨论取首条记录，草稿跳过。评审和讨论各取最近 100 条。文件最多取 300 个。`warnings` 标注数量上限与无法核实的检查状态。`changes.files[].hasPatch` 为假时只报告文件证据。`changes.files[].test` 根据路径判断，不代表测试结果。
+
+`symbols` 在每条意见前 2000 个字符中提取最多 5 个用反引号标记的 ASCII 标识符，按单词匹配新增行。每个名字最多展示 5 个文件，每文件 3 个行号。字符串和注释也可能命中。报告保留位置和意见摘录，不保存补丁。讨论关闭、名字匹配和检查通过都不能单独证明问题已修复。
+
 ## 输出契约
 
 inspect/scan --format json 的 schemaVersion 为 1.0，包含 repository、number、url、headSha、generatedAt、checks、metadata、analysis。inspect 的 analysis 为 null。scan 的 analysis 包含 summary、report、intent、changes、warnings。metadata 是 GitHub CLI 返回的原始对象；应用层字段与模型文本分开保存。

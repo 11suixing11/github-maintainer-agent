@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -54,5 +55,10 @@ def emit_output(text: str, payload: dict[str, Any], format_name: str, output: st
     content = json.dumps(payload, ensure_ascii=False, indent=2) if format_name == "json" else text
     if output and output != "-":
         atomic_write(Path(output), content.rstrip() + "\n")
+    elif not sys.stdout.isatty() and hasattr(sys.stdout, "buffer"):
+        # Redirected Python on Windows can default to a legacy code page. Keep
+        # stdout consistent with --output, including multilingual PR comments.
+        sys.stdout.flush()
+        sys.stdout.buffer.write((content + "\n").encode("utf-8"))
     else:
         print(content)
