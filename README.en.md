@@ -6,6 +6,8 @@
 
 PR Reader groups the pull requests that need your attention and connects review feedback to subsequent changes in code and tests. An authenticated GitHub CLI is enough for these workflows. AI explanations are optional.
 
+Windows users can also download the [standalone PR Reader desktop app](https://github.com/DFACM-Labs/dfacm-reminders/releases/download/v0.8.0/PR-Reader-v0.8.0-win-x64.zip) for the follow-up list and incremental review UI. It requires Python 3.11+ and an authenticated GitHub CLI. See the [desktop setup and build notes](docs/desktop.md).
+
 ## Try a real pull request
 
 [Drawnix #449](https://github.com/plait-board/drawnix/pull/449) fixed middle-button panning while drawing or erasing. You can inspect it with Python 3.11+ and an authenticated [GitHub CLI](https://cli.github.com/).

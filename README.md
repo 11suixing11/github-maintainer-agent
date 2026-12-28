@@ -6,6 +6,8 @@
 
 PR Reader 帮你查看今天要处理的 PR，把上轮评审意见与后续提交放在一起，并标出需要复核的代码和测试位置。使用已登录的 GitHub CLI 就能完成这些操作。需要自然语言解释时可以单独调用 AI。
 
+Windows 用户也可下载 [PR Reader 独立桌面包](https://github.com/DFACM-Labs/dfacm-reminders/releases/download/v0.8.0/PR-Reader-v0.8.0-win-x64.zip)，用图形界面查看协作清单和增量复审。需要 Python 3.11+ 和已登录的 GitHub CLI；[使用与构建说明](docs/desktop.md)。
+
 ## 先读一条真实的 PR
 
 试试 [Drawnix #449](https://github.com/plait-board/drawnix/pull/449)。它修复了画笔和橡皮模式下不能用鼠标中键平移画布的问题。准备好 Python 3.11+ 和已登录的 [GitHub CLI](https://cli.github.com/) 后，在终端运行下面三行。

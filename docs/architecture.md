@@ -1,5 +1,7 @@
 # 架构与当前限制
 
+桌面产品分别提供独立入口，PR Reader 引擎通过可移植 zipapp 接入共享桌面组件。安装包与本机配置的边界见 [桌面版说明](desktop.md)。
+
 ## 从 GitHub 到报告
 
 1. targets 验证 GitHub.com PR 链接或 OWNER/REPOSITORY + 编号，不检出或执行 PR 代码。
