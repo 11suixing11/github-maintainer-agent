@@ -1,4 +1,4 @@
-name: PR Reader summary
+name: Patchlyra summary
 description: Generate and publish an idempotent plain-language pull request summary.
 inputs:
   github-token:
@@ -28,13 +28,13 @@ runs:
       uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
       with:
         node-version: "22"
-    - name: Install PR Reader
+    - name: Install Patchlyra
       shell: bash
       env:
-        PR_READER_REF: 4a4158f01d95d375bb11b0af25c67b0142518933
+        PR_READER_REF: ae90730ff60647083451809c11fde8d536a64042
       run: >-
         python -m pip install --disable-pip-version-check
-        "https://github.com/11suixing11/github-maintainer-agent/archive/${PR_READER_REF}.tar.gz"
+        "https://github.com/11suixing11/patchlyra/archive/${PR_READER_REF}.tar.gz"
     - name: Install Codex CLI
       shell: bash
       run: npm install --global --no-fund --no-audit @openai/codex@0.177.4
@@ -51,7 +51,7 @@ runs:
         set -euo pipefail
         printf '%s' "$OPENAI_API_KEY" | codex login --with-api-key
         unset OPENAI_API_KEY
-        pr-reader scan \
+        patchlyra scan \
           --repo "$PR_READER_REPOSITORY" \
           --pr "$PR_READER_NUMBER" \
           --lang "$PR_READER_LANGUAGE" \
