@@ -1,4 +1,4 @@
-name: PR Reader review
+name: Patchlyra review
 
 on:
   pull_request_target:
@@ -25,7 +25,7 @@ jobs:
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Set the OPENAI_API_KEY repository secret to enable PR Reader reviews."
+            echo "::notice::Set the OPENAI_API_KEY repository secret to enable Patchlyra reviews."
           fi
 
   review:
@@ -40,8 +40,8 @@ jobs:
       (contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association) ||
       contains(github.event.pull_request.labels.*.name, 'pr-reader-review'))
     steps:
-      - name: Run PR Reader
-        uses: 11suixing11/github-maintainer-agent/.github/actions/pr-reader@9b852ef766077330067b293a9d2c1ec1979a2d74
+      - name: Run Patchlyra
+        uses: 11suixing11/patchlyra/.github/actions/pr-reader@ece98e37eb29a8c7dc696339dae93ae9ac9247b5
         with:
           github-token: ${{ github.token }}
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
