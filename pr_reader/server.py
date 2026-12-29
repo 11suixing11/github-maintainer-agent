@@ -110,7 +110,7 @@ def make_server(port: int, root: Path, host: str = "127.0.0.1") -> ThreadingHTTP
 
 class InboxServerThread(threading.Thread):
     def __init__(self, server: ThreadingHTTPServer):
-        super().__init__(target=server.serve_forever, name="pr-reader-inbox", daemon=True)
+        super().__init__(target=server.serve_forever, name="patchlyra-inbox", daemon=True)
         self.server = server
 
 
@@ -123,10 +123,10 @@ def start_inbox_server_thread(*, port: int, root: Path, host: str = "127.0.0.1")
 def run_inbox_server(*, port: int, root: Path, host: str = "127.0.0.1") -> None:
     server = make_server(port, root, host=host)
     display_host = "127.0.0.1" if host == "0.0.0.0" else host
-    print(f"[pr_reader] 收件箱：http://{display_host}:{server.server_address[1]}（Ctrl+C 退出）", flush=True)
+    print(f"[patchlyra] 收件箱：http://{display_host}:{server.server_address[1]}（Ctrl+C 退出）", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("[pr_reader] 收件箱已停止", flush=True)
+        print("[patchlyra] 收件箱已停止", flush=True)
     finally:
         server.server_close()

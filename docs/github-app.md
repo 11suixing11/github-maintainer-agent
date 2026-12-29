@@ -42,7 +42,7 @@ Compose 默认把容器端口绑定到宿主机 `127.0.0.1:8080`。让宿主机�
 3. 选择全部仓库或指定仓库。
 4. 创建一个 Pull Request。
 
-服务会收到 GitHub webhook，将任务放入本地 SQLite 队列，读取 PR 元数据和 diff，调用远程 AI API，然后创建或更新 PR Reader 自动总结评论。新的提交会按新的 HEAD SHA 重新排队；重复 webhook 不会重复生成评论。
+服务会收到 GitHub webhook，将任务放入本地 SQLite 队列，读取 PR 元数据和 diff，调用远程 AI API，然后创建或更新 Patchlyra 自动总结评论。新的提交会按新的 HEAD SHA 重新排队；重复 webhook 不会重复生成评论。
 
 ## GitHub App 安全边界
 

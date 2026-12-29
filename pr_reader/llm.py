@@ -47,7 +47,7 @@ class OpenAIChatClient:
                 "Accept": "application/json",
                 "Authorization": f"Bearer {self.api_key}",
                 "Content-Type": "application/json",
-                "User-Agent": "pr-reader",
+                "User-Agent": "patchlyra",
             },
         )
         try:

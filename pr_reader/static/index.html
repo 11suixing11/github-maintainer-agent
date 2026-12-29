@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>PR 收件箱 · PR Reader</title>
+  <title>PR 收件箱 · Patchlyra</title>
   <link rel="stylesheet" href="/static/inbox.css">
   <script src="/static/inbox.js" defer></script>
 </head>
 <body>
   <main class="workspace">
     <header class="masthead">
-      <div class="brand"><span class="mark" aria-hidden="true">↗</span><span>PR Reader</span><span class="local">本地收件箱</span></div>
+      <div class="brand"><span class="mark" aria-hidden="true">↗</span><span>Patchlyra</span><span class="local">本地收件箱</span></div>
       <button id="refresh" type="button" class="secondary">刷新报告</button>
     </header>
     <section class="intro" aria-labelledby="page-title">
@@ -30,7 +30,7 @@
       </div>
       <div class="list-caption"><span id="count" aria-live="polite">正在读取报告…</span><span>按最近分析时间排序</span></div>
       <div id="reports" class="reports"></div>
-      <div id="empty" class="empty" hidden><span class="empty-mark" aria-hidden="true">↗</span><h2 id="empty-title">还没有报告</h2><p id="empty-detail"></p><code id="empty-command">pr-reader scan &lt;PR URL&gt; --archive</code></div>
+      <div id="empty" class="empty" hidden><span class="empty-mark" aria-hidden="true">↗</span><h2 id="empty-title">还没有报告</h2><p id="empty-detail"></p><code id="empty-command">patchlyra scan &lt;PR URL&gt; --archive</code></div>
     </section>
     <section id="detail-view" aria-label="报告详情" hidden>
       <div class="detail-actions"><button id="back" type="button" class="secondary">← 返回列表</button><div class="detail-links"><a id="source" target="_blank" rel="noopener noreferrer">在 GitHub 查看 ↗</a><button id="download" type="button" class="secondary">下载报告</button></div></div>

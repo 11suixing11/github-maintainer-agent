@@ -39,8 +39,8 @@ def add_analysis_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="pr-reader", description="读懂 GitHub PR；读取事实、生成解释并保存到本地收件箱。")
-    parser.add_argument("--version", action="version", version=f"pr-reader {__version__}")
+    parser = argparse.ArgumentParser(prog="patchlyra", description="Patchlyra：读懂 GitHub PR；读取事实、生成解释并保存到本地收件箱。")
+    parser.add_argument("--version", action="version", version=f"patchlyra {__version__}")
     subparsers = parser.add_subparsers(dest="command", required=True)
     for command, help_text in (("scan", "用 AI 解释一个 PR"), ("inspect", "仅读取 GitHub 事实，不调用 AI"),
                                ("rereview", "对照上次评审后的改动和讨论，不调用 AI")):
@@ -142,7 +142,7 @@ def scan_command(args: argparse.Namespace) -> int:
     require_codex()
     pr = fetch_pull_request(target.repository, target.number)
     diff = fetch_diff(target.repository, target.number)
-    print("[pr-reader] 正在通过你配置的 Codex CLI 分析 PR…", file=sys.stderr, flush=True)
+    print("[patchlyra] 正在通过你配置的 Codex CLI 分析 PR…", file=sys.stderr, flush=True)
     result = run_pipeline(
         pr, diff, language=args.lang, model=args.model, effort=args.effort,
         timeout=args.timeout, max_diff_lines=args.max_diff_lines,
@@ -190,7 +190,7 @@ def doctor_command(args: argparse.Namespace) -> int:
     from .diagnostics import diagnose
 
     result = diagnose()
-    lines = [f"pr-reader {__version__}"]
+    lines = [f"patchlyra {__version__}"]
     lines.extend(f"{'OK' if check['ok'] else 'FAIL'}  {check['name']}: {check['detail']}" for check in result["checks"])
     lines.append("不会测试 AI 调用；scan 会使用你现有的 Codex 认证、模型和服务配置。")
     emit_output("\n".join(lines), result, args.format, args.output)

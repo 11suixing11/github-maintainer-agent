@@ -24,7 +24,7 @@
 
 GitHub App 的写入范围限于 Issue/PR 评论；代码仓库权限、合并权限和 Actions 管理权限不属于 App 所需范围。
 
-该工作流使用 `pull_request_target`，由目标仓库可信 base 分支中的 workflow 运行。它不会检出 PR 代码，而是调用本项目以完整 SHA 固定版本的 Composite Action；Action 安装固定版本的 PR Reader，通过 GitHub API 发布评论，不运行贡献者提供的脚本、测试或构建。仓库成员的 PR 自动运行；外部贡献者的 PR 只有在维护者添加 `pr-reader-review` 标签后运行。贡献者控制的标题、正文、评论和 diff 会进入远程模型提示词，即使提示词要求模型把这些内容当作不可信数据，也不能把它视为完整的提示注入防护。
+该工作流使用 `pull_request_target`，由目标仓库可信 base 分支中的 workflow 运行。它不会检出 PR 代码，而是调用本项目以完整 SHA 固定版本的 Composite Action；Action 安装固定版本的 Patchlyra，通过 GitHub API 发布评论，不运行贡献者提供的脚本、测试或构建。仓库成员的 PR 自动运行；外部贡献者的 PR 只有在维护者添加 `pr-reader-review` 标签后运行。贡献者控制的标题、正文、评论和 diff 会进入远程模型提示词，即使提示词要求模型把这些内容当作不可信数据，也不能把它视为完整的提示注入防护。
 
 ## 本地网页
 

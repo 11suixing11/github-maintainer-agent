@@ -1,4 +1,4 @@
-"""Create or update the PR Reader summary comment through the GitHub API."""
+"""Create or update the Patchlyra summary comment through the GitHub API."""
 
 from __future__ import annotations
 
@@ -24,10 +24,10 @@ GITHUB_API_VERSION = "2022-11-28"
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Update the PR Reader summary comment.")
+    parser = argparse.ArgumentParser(description="Update the Patchlyra summary comment.")
     parser.add_argument("--repository", required=True, help="GitHub repository in OWNER/REPOSITORY format")
     parser.add_argument("--pr", required=True, type=int, help="Pull request number")
-    parser.add_argument("--head-sha", default="", help="Commit analyzed by PR Reader")
+    parser.add_argument("--head-sha", default="", help="Commit analyzed by Patchlyra")
     parser.add_argument("--language", choices=("zh", "en"), default="zh")
     parser.add_argument("--report", required=True, help="Path to the generated report")
     return parser.parse_args()
@@ -57,7 +57,7 @@ def github_request(
             "Accept": "application/vnd.github+json",
             "Authorization": f"Bearer {token}",
             "X-GitHub-Api-Version": GITHUB_API_VERSION,
-            "User-Agent": "pr-reader",
+            "User-Agent": "patchlyra",
             **({"Content-Type": "application/json"} if data is not None else {}),
         },
     )
@@ -156,7 +156,7 @@ def main() -> int:
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    print(f"PR Reader comment {action} for {repository}#{args.pr}")
+    print(f"Patchlyra comment {action} for {repository}#{args.pr}")
     return 0
 
 

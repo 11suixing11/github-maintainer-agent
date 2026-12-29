@@ -48,7 +48,7 @@ class GitHubAppClient:
         headers = {
             "Accept": accept,
             "X-GitHub-Api-Version": "2022-11-28",
-            "User-Agent": "pr-reader",
+            "User-Agent": "patchlyra",
         }
         if token:
             headers["Authorization"] = f"Bearer {token}"

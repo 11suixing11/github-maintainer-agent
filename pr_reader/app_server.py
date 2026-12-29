@@ -254,7 +254,7 @@ class AppRuntime:
         self.stop_event = threading.Event()
         self.worker = threading.Thread(
             target=self._worker_loop,
-            name="pr-reader-app-worker",
+            name="patchlyra-app-worker",
             daemon=True,
         )
 
@@ -310,7 +310,7 @@ class AppRuntime:
             except Exception as exc:
                 message = str(exc) or exc.__class__.__name__
                 print(
-                    f"[pr-reader-app] job {job['id']} failed: {message}",
+                    f"[patchlyra-app] job {job['id']} failed: {message}",
                     flush=True,
                 )
                 self.queue.fail(int(job["id"]), int(job["attempts"]), message)
@@ -366,7 +366,7 @@ class AppRuntime:
             body,
             bot_login=f"{self.settings.app_slug}[bot]",
         )
-        print(f"[pr-reader-app] {repository}#{number} comment {action}", flush=True)
+        print(f"[patchlyra-app] {repository}#{number} comment {action}", flush=True)
 
 def verify_webhook_signature(secret: str, body: bytes, provided: str) -> bool:
     expected = "sha256=" + hmac.new(
@@ -421,11 +421,11 @@ class AppHandler(BaseHTTPRequestHandler):
             install_url = escape(settings.install_url, quote=True)
             self._send_html(
                 200,
-                """<!doctype html><meta charset="utf-8"><title>PR Reader</title>
+                """<!doctype html><meta charset="utf-8"><title>Patchlyra</title>
                 <style>body{font:16px system-ui;max-width:680px;margin:64px auto;padding:0 24px;line-height:1.7}a{display:inline-block;background:#24292f;color:white;padding:10px 18px;border-radius:8px;text-decoration:none}</style>
-                <h1>PR Reader</h1><p>安装一次，之后每个 Pull Request 自动得到中文改动摘要。</p>
+                <h1>Patchlyra</h1><p>安装一次，之后每个 Pull Request 自动得到中文改动摘要。</p>
                 <p><a href="%s">安装到 GitHub</a></p>
-                <p>安装时只选择需要启用 PR Reader 的仓库。它只读取 PR 并写入一条总结评论，不会合并代码。</p>"""
+                <p>安装时只选择需要启用 Patchlyra 的仓库。它只读取 PR 并写入一条总结评论，不会合并代码。</p>"""
                 % install_url,
             )
             return
@@ -473,7 +473,7 @@ def run_app() -> int:
     handler = type("ConfiguredAppHandler", (AppHandler,), {"runtime": runtime})
     server = ThreadingHTTPServer((settings.host, settings.port), handler)
     runtime.start()
-    print(f"[pr-reader-app] listening on {settings.host}:{settings.port}", flush=True)
+    print(f"[patchlyra-app] listening on {settings.host}:{settings.port}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

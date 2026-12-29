@@ -1,4 +1,4 @@
-"""Bundle PR Reader for its desktop app or an optional desktop integration. No downloads."""
+"""Bundle Patchlyra with a legacy PR Reader alias. No downloads or private data."""
 import argparse
 import json
 import shutil
@@ -15,20 +15,33 @@ def main() -> None:
     dest = args.directory.resolve()
     if sys.version_info < (3, 11) or (not args.portable and not shutil.which("gh")):
         parser.error("Python 3.11+ and GitHub CLI are required")
-    src = Path(__file__).resolve().parents[1] / "pr_reader"
+    root = Path(__file__).resolve().parents[1]
     dest.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(dest / "pr-reader.pyz.tmp", mode="w", compression=zipfile.ZIP_DEFLATED) as z:
+    bundle = dest / "patchlyra.pyz"
+    temporary = dest / "patchlyra.pyz.tmp"
+    with zipfile.ZipFile(temporary, mode="w", compression=zipfile.ZIP_DEFLATED) as z:
         z.writestr("__main__.py", "from pr_reader.cli import main\nraise SystemExit(main())\n")
-        for file in sorted(src.glob("*.py")):
-            z.write(file, "pr_reader/" + file.name)
-    (dest / "pr-reader.pyz.tmp").replace(dest / "pr-reader.pyz")
+        for package in ("patchlyra", "pr_reader"):
+            for file in sorted((root / package).glob("*.py")):
+                z.write(file, package + "/" + file.name)
+        for file in sorted((root / "pr_reader" / "static").iterdir()):
+            if file.suffix in (".html", ".css", ".js"):
+                z.write(file, "pr_reader/static/" + file.name)
+    temporary.replace(bundle)
+    # Existing desktop shells only know this filename. Both launch the same code.
+    legacy = dest / "pr-reader.pyz"
+    shutil.copyfile(bundle, legacy.with_suffix(".pyz.tmp"))
+    legacy.with_suffix(".pyz.tmp").replace(legacy)
     if args.portable:
-        (dest / "pr-reader.runtime.json").unlink(missing_ok=True)
+        for name in ("patchlyra", "pr-reader"):
+            (dest / f"{name}.runtime.json").unlink(missing_ok=True)
         return
     settings = {"python": str(Path(sys.executable).resolve()), "gh": shutil.which("gh"),
                 "codex": shutil.which("codex")}
-    (dest / "pr-reader.runtime.tmp").write_text(json.dumps(settings), encoding="utf-8")
-    (dest / "pr-reader.runtime.tmp").replace(dest / "pr-reader.runtime.json")
+    for name in ("patchlyra", "pr-reader"):
+        temporary = dest / f"{name}.runtime.tmp"
+        temporary.write_text(json.dumps(settings), encoding="utf-8")
+        temporary.replace(dest / f"{name}.runtime.json")
 
 
 if __name__ == "__main__":

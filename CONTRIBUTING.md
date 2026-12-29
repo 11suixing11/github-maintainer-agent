@@ -21,7 +21,7 @@ Docker 部署改动可用 `docker compose config -q` 检查，并运行 `docker 
 
 ## 提交问题
 
-在仓库 Issues 提供：系统和 Python 版本、pr-reader --version、相关 CLI 版本、可复现命令、期望结果与实际结果。使用公开 PR 或最小化测试数据，删除私有仓库信息及凭据。
+在仓库 Issues 提供：系统和 Python 版本、patchlyra --version、相关 CLI 版本、可复现命令、期望结果与实际结果。使用公开 PR 或最小化测试数据，删除私有仓库信息及凭据。
 
 ## Pull Request
 

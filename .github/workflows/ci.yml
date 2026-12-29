@@ -29,7 +29,10 @@ jobs:
       - run: python -m pip install -e ".[dev]"
       - run: python -m pytest -q
       - run: python -m build
+      - run: patchlyra --version
       - run: pr-reader --version
+      - run: python -m patchlyra --version
+      - run: python -m pr_reader --version
 
   docker-build:
     runs-on: ubuntu-latest
@@ -45,4 +48,5 @@ jobs:
       - name: Check the container entrypoint and CLI
         run: |
           docker run --rm --entrypoint /bin/sh pr-reader:ci -n /usr/local/bin/pr-reader-docker
+          docker run --rm --entrypoint /opt/venv/bin/patchlyra pr-reader:ci --version
           docker run --rm --entrypoint /opt/venv/bin/pr-reader pr-reader:ci --version

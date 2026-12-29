@@ -1,5 +1,12 @@
 # 更新记录
 
+## 0.6.0 — 2026-12-29
+
+- 正式更名为 Patchlyra，Python 发行包改为 `patchlyra`，新增 `patchlyra` 与 `python -m patchlyra` 入口；保留 `pr-reader` 和 `python -m pr_reader`。
+- 更新网页收件箱、评论标题、CLI 提示与中英文文档；已有报告、阅读位置、环境变量和评论幂等标记继续兼容。
+- 桌面组件新增 `patchlyra.pyz` 与运行配置，同时生成旧名别名；可移植构建不携带任一名称的本机配置。
+- 桌面壳同步展示 Patchlyra，沿用原数据、自启和单实例标识。引擎仓库更名为 patchlyra，桌面 0.8.1 使用新文件名；历史发行保留，Actions 两层完整 SHA 引用同步升级，详见 [更名说明](docs/rename.md)。
+
 ## 0.5.0 — 2026-12-28
 
 - 新增 `pr-reader rereview`。对照本人上次确认的提交、最近的正式评审、最近的修改请求或指定的完整提交号，汇总后续改动、检查结果和需要核对的意见。

@@ -248,9 +248,9 @@ def render_tasks(feed: dict) -> str:
                 related = f"  关联 {url}{guide['related']}" if guide.get("related") else ""
                 lines.append(f"      {url}{item['number']}{related}")
                 if item["kind"] == "review":
-                    lines.append(f"      查看复审记录  pr-reader rereview {url}{item['number']}")
+                    lines.append(f"      查看复审记录  patchlyra rereview {url}{item['number']}")
                 elif item["kind"] == "waiting" and item["detail"] == "已有新提交，修改意见待复核":
-                    lines.append(f"      对照上轮意见  pr-reader rereview {url}{item['number']} --since last-request")
+                    lines.append(f"      对照上轮意见  patchlyra rereview {url}{item['number']} --since last-request")
     return "\n".join(lines)
 
 

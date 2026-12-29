@@ -1,6 +1,6 @@
 # 架构与当前限制
 
-桌面产品分别提供独立入口，PR Reader 引擎通过可移植 zipapp 接入共享桌面组件。安装包与本机配置的边界见 [桌面版说明](desktop.md)。
+桌面产品分别提供独立入口，Patchlyra 引擎通过可移植 zipapp 接入共享桌面组件。安装包与本机配置的边界见 [桌面版说明](desktop.md)。
 
 ## 从 GitHub 到报告
 
@@ -12,7 +12,7 @@
 6. watch 比较开放 PR 的 head SHA，按全局预算分析新增或变化的 PR，并同步近期关闭状态。
 7. serve 通过本机 HTTP 接口读取索引和报告。浏览器不调用模型、GitHub 或外部 CDN。
 8. 可选的 GitHub Actions 工作流在 `pull_request_target` 中调用本项目以 SHA 固定版本的 Composite Action；Action 安装 `scan` 工具并通过 GitHub API 幂等更新一条 Issue/PR 总结评论，不检出 PR 代码。
-9. GitHub App 模式由 `pr_reader app` 提供 HTTP 服务：用户从 `/install` 进入 GitHub App 安装页并选择仓库；GitHub 发送 `pull_request` webhook，服务验证 HMAC 后按 repository、PR number 和 HEAD SHA 去重入队。
+9. GitHub App 模式由 `patchlyra app` 提供 HTTP 服务：用户从 `/install` 进入 GitHub App 安装页并选择仓库；GitHub 发送 `pull_request` webhook，服务验证 HMAC 后按 repository、PR number 和 HEAD SHA 去重入队。
 10. App worker 使用 installation token 读取 PR、文件、reviews、Checks 和 diff，运行两个并行分析阶段与一个汇总阶段；提交评论前再次读取 HEAD，避免旧提交结果覆盖新提交。
 
 ## 增量复审

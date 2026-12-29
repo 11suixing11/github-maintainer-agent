@@ -27,3 +27,6 @@ target/
 pr-reader.pyz
 pr-reader.runtime.json
 docs/qa/
+
+patchlyra.pyz
+patchlyra.runtime.json

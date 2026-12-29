@@ -77,7 +77,7 @@ New-Item -ItemType Directory -Force -Path (Split-Path -Parent $InstallDirectory)
 try {
     $Archive = Join-Path $TemporaryRoot 'source.zip'
     $Expanded = Join-Path $TemporaryRoot 'source'
-    Invoke-WebRequest -Uri 'https://github.com/11suixing11/github-maintainer-agent/archive/refs/heads/main.zip' -OutFile $Archive
+    Invoke-WebRequest -Uri 'https://github.com/11suixing11/patchlyra/archive/refs/heads/main.zip' -OutFile $Archive
     Expand-Archive -LiteralPath $Archive -DestinationPath $Expanded
     $SourceDirectory = Get-ChildItem -LiteralPath $Expanded -Directory | Select-Object -First 1
     if (-not $SourceDirectory -or -not (Test-Path -LiteralPath (Join-Path $SourceDirectory.FullName 'docker-compose.yml'))) {
@@ -101,7 +101,7 @@ $Environment = $null
 $TokenSecure.Dispose()
 Set-Location -LiteralPath $InstallDirectory
 
-Write-Host 'Building the PR Reader image. The first build downloads Docker base packages and may take a few minutes.'
+Write-Host 'Building the Patchlyra image. The first build downloads Docker base packages and may take a few minutes.'
 & docker compose build --pull pr-reader
 if ($LASTEXITCODE -ne 0) {
     throw "Docker image build failed. Setup files are in $InstallDirectory."
@@ -113,7 +113,7 @@ if ($LASTEXITCODE -ne 0) {
     throw "Codex sign-in failed. Fix it with: cd '$InstallDirectory'; docker compose run --rm -it pr-reader auth-codex"
 }
 
-Write-Host 'Starting the self-hosted PR Reader. GitHub credentials stay on this computer.'
+Write-Host 'Starting the self-hosted Patchlyra. GitHub credentials stay on this computer.'
 & docker compose up --detach
 if ($LASTEXITCODE -ne 0) {
     throw "Container startup failed. Inspect logs with: cd '$InstallDirectory'; docker compose logs"
@@ -131,7 +131,7 @@ for ($Attempt = 0; $Attempt -lt 15; $Attempt++) {
 }
 if (-not $Running) {
     & docker compose ps
-    throw "PR Reader container is not running. Inspect logs with: cd '$InstallDirectory'; docker compose logs"
+    throw "Patchlyra container is not running. Inspect logs with: cd '$InstallDirectory'; docker compose logs"
 }
 
 $Ready = $false
@@ -147,9 +147,9 @@ for ($Attempt = 0; $Attempt -lt 15; $Attempt++) {
 if (-not $Ready) {
     & docker compose ps
     & docker compose logs --tail 50
-    throw "PR Reader did not become ready. Inspect logs with: cd '$InstallDirectory'; docker compose logs"
+    throw "Patchlyra did not become ready. Inspect logs with: cd '$InstallDirectory'; docker compose logs"
 }
 
-Write-Host "PR Reader inbox: $InboxUrl"
+Write-Host "Patchlyra inbox: $InboxUrl"
 Write-Host "Data and local settings: $InstallDirectory"
 Start-Process $InboxUrl

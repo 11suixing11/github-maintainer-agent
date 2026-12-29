@@ -71,7 +71,7 @@ def watch_once(
             open_prs = list_open_prs(repository, runner=list_runner)
         except PrReaderError as exc:
             summary["errors"].append(f"{repository}: {exc}")
-            print(f"[pr_reader] {repository}: {exc}", file=sys.stderr, flush=True)
+            print(f"[patchlyra] {repository}: {exc}", file=sys.stderr, flush=True)
             continue
 
         already = seen_prs(state, repository)
@@ -98,24 +98,24 @@ def watch_once(
                     save_state(root, state)
                 summary["analyzed"].append(f"{repository}#{number}")
                 print(
-                    f"[pr_reader] PR 报告已更新：{repository}#{number} → {entry['summary']}",
+                    f"[patchlyra] PR 报告已更新：{repository}#{number} → {entry['summary']}",
                     file=sys.stderr, flush=True,
                 )
             except PrReaderError as exc:
                 summary["errors"].append(f"{repository}#{number}: {exc}")
-                print(f"[pr_reader] 分析失败 {repository}#{number}：{exc}", file=sys.stderr, flush=True)
+                print(f"[patchlyra] 分析失败 {repository}#{number}：{exc}", file=sys.stderr, flush=True)
 
         skipped = len(fresh) - remaining_budget
         if skipped > 0:
-            print(f"[pr_reader] {repository}: {skipped} 个 PR 留待下一轮", file=sys.stderr, flush=True)
+            print(f"[patchlyra] {repository}: {skipped} 个 PR 留待下一轮", file=sys.stderr, flush=True)
         try:
             summary["status_updates"] += sync_closed_statuses(state, repository, runner=list_runner, root=root)
         except (PrReaderError, OSError) as exc:
             summary["errors"].append(f"{repository}: {exc}")
-            print(f"[pr_reader] 状态同步失败 {repository}：{exc}", file=sys.stderr, flush=True)
+            print(f"[patchlyra] 状态同步失败 {repository}：{exc}", file=sys.stderr, flush=True)
 
     if not summary["analyzed"] and not summary["errors"] and not summary["status_updates"]:
-        print(f"[pr_reader] {time.strftime('%H:%M:%S')} 本轮无更新", file=sys.stderr, flush=True)
+        print(f"[patchlyra] {time.strftime('%H:%M:%S')} 本轮无更新", file=sys.stderr, flush=True)
     return summary
 
 
@@ -138,12 +138,12 @@ def watch_loop(
         server_thread = start_inbox_server_thread(port=port, root=root, host=host)
 
     print(
-        f"[pr_reader] 监测 {', '.join(config.repository_list())}，每 {interval}s 一轮，"
+        f"[patchlyra] 监测 {', '.join(config.repository_list())}，每 {interval}s 一轮，"
         f"每轮最多分析 {max_per_cycle} 个 PR，报告存于 {root / 'reports'}",
         file=sys.stderr, flush=True,
     )
     if server_thread is not None:
-        print(f"[pr_reader] 收件箱：http://127.0.0.1:{port}", file=sys.stderr, flush=True)
+        print(f"[patchlyra] 收件箱：http://127.0.0.1:{port}", file=sys.stderr, flush=True)
     try:
         while True:
             state = load_state(root)
@@ -156,7 +156,7 @@ def watch_loop(
                 return 1 if summary["errors"] else 0
             time.sleep(interval)
     except KeyboardInterrupt:
-        print("[pr_reader] 已停止", file=sys.stderr, flush=True)
+        print("[patchlyra] 已停止", file=sys.stderr, flush=True)
         return 0
     finally:
         if server_thread is not None:

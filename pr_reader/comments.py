@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+# Keep the legacy marker so existing summary comments are updated in place.
 COMMENT_MARKER = "<!-- pr-reader-review -->"
 MAX_COMMENT_BYTES = 60_000
 
@@ -35,11 +36,11 @@ def build_comment(
     report = report.replace(marker, "<!-- pr-reader-report-marker -->")
     tick = chr(96)
     if language == "en":
-        heading = "## PR Reader summary"
+        heading = "## Patchlyra summary"
         note = "This AI generated explanation reduces reading cost; it does not replace code review or tests."
         commit = f"Analyzed commit: {tick}{head_sha}{tick}" if head_sha else "Analyzed commit: unavailable"
     else:
-        heading = "## PR Reader 自动总结"
+        heading = "## Patchlyra 自动总结"
         note = "这份 AI 解释用于降低 PR 阅读成本，不能代替代码审查和测试。"
         commit = f"分析提交：{tick}{head_sha}{tick}" if head_sha else "分析提交：未提供"
     body = "\n".join((marker, heading, "", f"> {commit}", "", report.strip(), "", "---", note))

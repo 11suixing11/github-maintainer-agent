@@ -3,8 +3,8 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "github-maintainer-agent"
-version = "0.5.0"
+name = "patchlyra"
+version = "0.6.0"
 description = "Read GitHub pull requests, group follow-ups and compare changes since your last review"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -29,14 +29,15 @@ dev = ["pytest>=8,<10", "build>=1.2,<2", "PyJWT[crypto]>=2.10,<3"]
 app = ["PyJWT[crypto]>=2.10,<3"]
 
 [project.scripts]
+patchlyra = "pr_reader.cli:main"
 pr-reader = "pr_reader.cli:main"
 
 [project.urls]
-Repository = "https://github.com/11suixing11/github-maintainer-agent"
-Issues = "https://github.com/11suixing11/github-maintainer-agent/issues"
+Repository = "https://github.com/11suixing11/patchlyra"
+Issues = "https://github.com/11suixing11/patchlyra/issues"
 
 [tool.setuptools.packages.find]
-include = ["pr_reader*"]
+include = ["patchlyra*", "pr_reader*"]
 
 [tool.setuptools.package-data]
 pr_reader = ["static/*.html", "static/*.css", "static/*.js"]

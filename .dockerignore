@@ -9,6 +9,8 @@ dist
 target
 pr-reader.pyz
 pr-reader.runtime.json
+patchlyra.pyz
+patchlyra.runtime.json
 *.egg-info
 reports
 state

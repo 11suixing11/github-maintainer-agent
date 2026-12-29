@@ -1,21 +1,23 @@
-# PR Reader
+# Patchlyra
+
+Previously PR Reader. Use `patchlyra` or `python -m patchlyra`; `pr-reader` and `python -m pr_reader` remain compatible. See the [rename and upgrade notes](docs/rename.md).
 
 **What changed since your last review?**
 
-[简体中文](README.md) · [Download](https://github.com/11suixing11/github-maintainer-agent/releases/latest) · [Changelog](CHANGELOG.md) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [Data handling](SECURITY.md)
+[简体中文](README.md) · [Download](https://github.com/11suixing11/patchlyra/releases/latest) · [Changelog](CHANGELOG.md) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [Data handling](SECURITY.md)
 
-PR Reader groups the pull requests that need your attention and connects review feedback to subsequent changes in code and tests. An authenticated GitHub CLI is enough for these workflows. AI explanations are optional.
+Patchlyra groups the pull requests that need your attention and connects review feedback to subsequent changes in code and tests. An authenticated GitHub CLI is enough for these workflows. AI explanations are optional.
 
-Windows users can also download the [standalone PR Reader desktop app](https://github.com/DFACM-Labs/dfacm-reminders/releases/download/v0.8.0/PR-Reader-v0.8.0-win-x64.zip) for the follow-up list and incremental review UI. It requires Python 3.11+ and an authenticated GitHub CLI. See the [desktop setup and build notes](docs/desktop.md).
+Windows users can also download the [Patchlyra v0.8.1 desktop app](https://github.com/DFACM-Labs/dfacm-reminders/releases/download/v0.8.1/Patchlyra-v0.8.1-win-x64.zip) for the follow-up list and incremental review UI. It requires Python 3.11+ and an authenticated GitHub CLI. See the [desktop setup and build notes](docs/desktop.md).
 
 ## Try a real pull request
 
 [Drawnix #449](https://github.com/plait-board/drawnix/pull/449) fixed middle-button panning while drawing or erasing. You can inspect it with Python 3.11+ and an authenticated [GitHub CLI](https://cli.github.com/).
 
 ~~~shell
-git clone https://github.com/11suixing11/github-maintainer-agent.git
-cd github-maintainer-agent
-python -m pr_reader inspect https://github.com/plait-board/drawnix/pull/449 --lang en
+git clone https://github.com/11suixing11/patchlyra.git patchlyra
+cd patchlyra
+python -m patchlyra inspect https://github.com/plait-board/drawnix/pull/449 --lang en
 ~~~
 
 Look at the three files under `FILES`. Of the 129 added lines, 124 are regression tests. The drawing and erasing handlers account for just five additions and three deletions.
@@ -29,12 +31,12 @@ For an explanation, configure [Codex CLI](https://developers.openai.com/codex/cl
 In [this discussion](https://github.com/plait-board/drawnix/pull/449#discussion_r3540838100) a reviewer suggested reusing `isMainPointer`. Compare the reviewed commit with the final PR head.
 
 ~~~shell
-python -m pr_reader rereview https://github.com/plait-board/drawnix/pull/449 --since last-request --lang en
+python -m patchlyra rereview https://github.com/plait-board/drawnix/pull/449 --since last-request --lang en
 ~~~
 
 [The update](https://github.com/plait-board/drawnix/compare/4177018d7a97099c92d2c20c18b2c0227a3161ce...1dd2b7d27e751bc65665ab25ca3d0a9301a9fecf) spans one commit and four files (+8, −14). The earlier `inspect` summary covers the entire PR against its target branch. The original line in `utils.ts:38` changed. Added lines in `with-freehand-create.ts:68`, `with-freehand-erase.ts:70` and `pointer-button.spec.ts:43` mention the requested identifier. Check the behavior and assertions yourself. GitHub's thread resolution and code changes are reported independently.
 
-For your own reviews, use `pr-reader rereview URL --lang en`. The default baseline is your local checkpoint, followed by your most recent approval or change request. With neither, start with the full PR. When you finish reading, copy the printed `--mark-reviewed` command. It verifies the full head SHA and records it locally for your GitHub account and that PR. Use the same directory or pass `--root DIR` each time. This never submits a GitHub review.
+For your own reviews, use `patchlyra rereview URL --lang en`. The default baseline is your local checkpoint, followed by your most recent approval or change request. With neither, start with the full PR. When you finish reading, copy the printed `--mark-reviewed` command. It verifies the full head SHA and records it locally for your GitHub account and that PR. Use the same directory or pass `--root DIR` each time. This never submits a GitHub review.
 
 Use `--since FULL_SHA` for a one-off comparison or `--format json -o review.json` to export. Reading alone never advances the checkpoint. Up to 100 recent published reviews, 100 inline threads and 300 changed files are considered. Warnings flag potential truncation. If the old head is no longer an ancestor, inspect the full PR before marking a new checkpoint.
 
@@ -43,12 +45,12 @@ Use `--since FULL_SHA` for a one-off comparison or `--format json -o review.json
 With GitHub CLI signed in, run the following from this checkout.
 
 ~~~shell
-python -m pr_reader reminders --format text
+python -m patchlyra reminders --format text
 ~~~
 
 The read-only list separates your next actions from items waiting on others. It includes evidence, a suggested step and a link to each PR. For example, several PRs can share one upstream Playwright issue while each still needs your own confirmation. Guidance is currently in Chinese. No desktop app or model is required.
 
-Alternatively, download a wheel from [Releases](https://github.com/11suixing11/github-maintainer-agent/releases/latest), install it in a virtual environment with `python -m pip install PATH_TO_WHEEL` and run `pr-reader reminders --format text`.
+Alternatively, download a published wheel from [Releases](https://github.com/11suixing11/patchlyra/releases/latest). Patchlyra 0.6.0 includes both the new and legacy entry points. See the [upgrade notes](docs/rename.md).
 
 ## Self-host a GitHub App for your team
 
@@ -61,7 +63,7 @@ Once deployed, share the `/install` URL on your own domain. Team members choose 
 On Windows 11, install and start [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/), then run this in PowerShell 7:
 
 ~~~powershell
-irm https://raw.githubusercontent.com/11suixing11/github-maintainer-agent/main/scripts/deploy.ps1 | iex
+irm https://raw.githubusercontent.com/11suixing11/patchlyra/main/scripts/deploy.ps1 | iex
 ~~~
 
 The setup script asks for repositories and a GitHub fine-grained personal access token, builds the image, and opens the official Codex device sign-in. Limit the token to selected repositories and grant Pull requests: Read-only and Checks: Read-only. The app only reads pull requests and CI information.
@@ -71,8 +73,8 @@ Files and `.env` are stored in `$HOME\pr-reader`; report data is under `data/`, 
 The default poll interval is five minutes, with at most one PR analysis per cycle. Each completed explanation invokes Codex three times. Usage, costs, and data policies depend on your Codex account and service. The first Docker build downloads its base image and packages.
 
 ~~~sh
-git clone https://github.com/11suixing11/github-maintainer-agent.git
-cd github-maintainer-agent
+git clone https://github.com/11suixing11/patchlyra.git patchlyra
+cd patchlyra
 cp .env.example .env # Set GH_TOKEN and PR_READER_REPOSITORIES.
 mkdir -p data
 docker compose build
@@ -87,19 +89,19 @@ The inbox binds to `127.0.0.1` and has no sign-in, so it is intended for persona
 Requires Python 3.11+ and authenticated [GitHub CLI](https://cli.github.com/). AI explanations additionally require [Codex CLI](https://developers.openai.com/codex/cli/) with your existing model/provider configuration.
 
 ~~~sh
-git clone https://github.com/11suixing11/github-maintainer-agent.git
-cd github-maintainer-agent
+git clone https://github.com/11suixing11/patchlyra.git patchlyra
+cd patchlyra
 uv tool install .
-pr-reader doctor
+patchlyra doctor
 ~~~
 
-Alternatively, install with python -m pip install . in a virtual environment, or run python -m pr_reader from the source directory. The CLI has no third-party runtime dependencies; the hosted App entry adds the optional `.[app]` dependency. This project is not published on PyPI.
+Alternatively, install with python -m pip install . in a virtual environment, or run python -m patchlyra from the source directory. The CLI has no third-party runtime dependencies; the hosted App entry adds the optional `.[app]` dependency. This project is not published on PyPI.
 
 Reuse your existing GitHub and Codex authentication. First-time GitHub CLI users should run gh auth login. The application does not require its own token or a new AI provider configuration.
 
 ## Self-hosted entry: GitHub Actions
 
-The repository includes `.github/workflows/pr-reader-review.yml` and a reusable `.github/actions/pr-reader` composite action. Copy the workflow into your repository and add an `OPENAI_API_KEY` Actions secret under Settings → Secrets and variables → Actions. The workflow calls the action using a full pinned commit SHA; on each opened, reopened, synchronized, or ready-for-review pull request, it installs PR Reader, generates an explanation, and creates or updates one `PR Reader summary` comment.
+The repository includes `.github/workflows/pr-reader-review.yml` and a reusable `.github/actions/pr-reader` composite action. Copy the workflow into your repository and add an `OPENAI_API_KEY` Actions secret under Settings → Secrets and variables → Actions. The workflow calls the action using a full pinned commit SHA and creates or updates one summary comment for each opened, reopened, synchronized, or ready-for-review pull request. The action and engine are pinned separately to full commit SHAs; update both pins when upgrading, as described in the [rename notes](docs/rename.md).
 
 This option uses the target repository's GitHub Actions and is suitable for maintainers who want to own the AI key and workflow permissions. It uses `pull_request_target` and never checks out or executes PR code. PR title, body, and diff are sent to your configured remote Codex/model service. The workflow writes one summary comment and never approves, requests changes, merges, or pushes code. Repository members run automatically; external contributor PRs require a maintainer to add the `pr-reader-review` label.
 
@@ -108,8 +110,8 @@ Setup: copy `.github/workflows/pr-reader-review.yml` into the target repository'
 ## Inspect facts, without AI
 
 ~~~sh
-pr-reader inspect https://github.com/11suixing11/mindnotes-pro/pull/201 --lang en
-pr-reader inspect --repo 11suixing11/mindnotes-pro --pr 201 --format json --output facts.json
+patchlyra inspect https://github.com/11suixing11/mindnotes-pro/pull/201 --lang en
+patchlyra inspect --repo 11suixing11/mindnotes-pro --pr 201 --format json --output facts.json
 ~~~
 
 inspect only reads GitHub metadata. doctor checks CLI versions and GitHub connectivity without making a model request; it does not verify AI connectivity.
@@ -117,9 +119,9 @@ inspect only reads GitHub metadata. doctor checks CLI versions and GitHub connec
 ## Explain and archive
 
 ~~~sh
-pr-reader scan https://github.com/11suixing11/mindnotes-pro/pull/201 --lang en
-pr-reader scan https://github.com/11suixing11/mindnotes-pro/pull/201 --lang en --archive --root ./inbox
-pr-reader serve --root ./inbox
+patchlyra scan https://github.com/11suixing11/mindnotes-pro/pull/201 --lang en
+patchlyra scan https://github.com/11suixing11/mindnotes-pro/pull/201 --lang en --archive --root ./inbox
+patchlyra serve --root ./inbox
 ~~~
 
 Open http://127.0.0.1:8787 to search reports, filter by repository/status, open the original PR, or download a report. The inbox supports mobile layouts and the system color scheme; its interface is currently Chinese. Reading archived reports does not call GitHub or AI.
@@ -144,8 +146,8 @@ name = "11suixing11/mindnotes-pro"
 ~~~
 
 ~~~sh
-pr-reader watch --config config.toml --root ./inbox --serve
-pr-reader watch --config config.toml --root ./inbox --once
+patchlyra watch --config config.toml --root ./inbox --serve
+patchlyra watch --config config.toml --root ./inbox --once
 ~~~
 
 New head commits trigger updated reports. The default budget is two attempted PR analyses per cycle across all repositories, including failed attempts. Use --max-per-cycle to change it. Progress is saved after each completed report. --once runs a single cycle for scheduled jobs.
@@ -154,7 +156,7 @@ Reports are stored under reports/OWNER/REPOSITORY/NUMBER.md, with an index at st
 
 ## GitHub reminders
 
-Run `python -m pr_reader reminders` with an authenticated GitHub CLI to read a JSON snapshot of the current github.com account. This command uses no model by default. The snapshot can contain private repository names, titles and feedback. Only use `--output FILE` if you want a local copy.
+Run `python -m patchlyra reminders` with an authenticated GitHub CLI to read a JSON snapshot of the current github.com account. This command uses no model by default. The snapshot can contain private repository names, titles and feedback. Only use `--output FILE` if you want a local copy.
 
 Each refresh reads up to 30 recently updated open PRs per group (authored by you, requesting your review, or mentioning you) and 10 recently updated closed or merged PRs involving you. The feed combines duplicate PRs and flags truncated open lists with `partial`. Feedback and checks have separate sampling limits.
 
@@ -186,4 +188,4 @@ python -m build
 
 Unit tests use substitutes and require no GitHub or AI credentials. The CI configuration targets Python 3.11/3.14 on Linux, Windows, and macOS; actual results are shown in repository Actions.
 
-[Issues](https://github.com/11suixing11/github-maintainer-agent/issues) · [MIT license](LICENSE). Maintained by 11suixing11. Not affiliated with GitHub or OpenAI.
+[Issues](https://github.com/11suixing11/patchlyra/issues) · [MIT license](LICENSE). Maintained by 11suixing11. Not affiliated with GitHub or OpenAI.

@@ -114,7 +114,7 @@ def render_review(report: dict, lang: str, root: str = ".") -> str:
         lines.append(tr("确认看过后，可在同一数据目录运行", "After review, run from the same data directory"))
         quoted = "'" + root.replace("'", "''") + "'" if os.name == "nt" else shlex.quote(root)
         extra = "" if root == "." else f" --root {_path(quoted)}"
-        lines.append(f"  pr-reader rereview {r['url']} --mark-reviewed {head}{extra}")
+        lines.append(f"  patchlyra rereview {r['url']} --mark-reviewed {head}{extra}")
     else:
         lines.append(f"HEAD {head}")
     return "\n".join(lines)

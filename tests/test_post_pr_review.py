@@ -37,6 +37,8 @@ def test_build_comment_includes_marker_commit_and_ai_disclaimer():
     comment = post_pr_review.build_comment(report, "zh", "abc123")
 
     assert comment.startswith(post_pr_review.COMMENT_MARKER)
+    assert post_pr_review.COMMENT_MARKER == "<!-- pr-reader-review -->"
+    assert "## Patchlyra 自动总结" in comment
     assert "分析提交：" + chr(96) + "abc123" + chr(96) in comment
     assert report in comment
     assert "不能代替代码审查和测试" in comment

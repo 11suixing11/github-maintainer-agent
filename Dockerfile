@@ -23,6 +23,7 @@ RUN python -m venv /opt/venv
 WORKDIR /opt/pr-reader
 COPY pyproject.toml README.md LICENSE MANIFEST.in ./
 COPY pr_reader ./pr_reader
+COPY patchlyra ./patchlyra
 RUN pip install --no-cache-dir ".[app]" \
     && npm install --global --no-fund --no-audit @openai/codex@${CODEX_VERSION}
 

@@ -3,7 +3,7 @@ set -eu
 
 case "${1:-}" in
     app)
-        exec pr-reader app
+        exec patchlyra app
         ;;
     auth-codex)
         shift
@@ -14,7 +14,7 @@ case "${1:-}" in
         ;;
     doctor)
         shift
-        exec pr-reader doctor "$@"
+        exec patchlyra doctor "$@"
         ;;
 esac
 
@@ -67,4 +67,4 @@ PY
     set -- "$@" --config /tmp/pr-reader-config.toml --root /data --serve --host 0.0.0.0 --port "${PR_READER_PORT:-8787}" --max-per-cycle "${PR_READER_MAX_PER_CYCLE:-1}"
 fi
 
-exec pr-reader "$@"
+exec patchlyra "$@"

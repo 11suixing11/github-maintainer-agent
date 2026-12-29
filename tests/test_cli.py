@@ -13,11 +13,13 @@ from pr_reader import cli
 from pr_reader import fetch as fetch_mod
 
 
-def test_redirected_help_and_diagnostics_use_utf8_on_legacy_code_pages():
+@pytest.mark.parametrize("module", ["patchlyra", "pr_reader"])
+def test_redirected_help_and_diagnostics_use_utf8_on_legacy_code_pages(module):
     env = {**os.environ, "PYTHONIOENCODING": "gbk"}
-    cmd = [sys.executable, "-B", "-m", "pr_reader", "rereview"]
+    cmd = [sys.executable, "-B", "-m", module, "rereview"]
     help_text = subprocess.run([*cmd, "--help"], capture_output=True, env=env, timeout=15)
     assert help_text.returncode == 0 and "本地复审记录" in help_text.stdout.decode("utf-8")
+    assert b"patchlyra rereview" in help_text.stdout
     error = subprocess.run(cmd, capture_output=True, env=env, timeout=15)
     assert error.returncode == 1 and "请提供 PR URL" in error.stderr.decode("utf-8")
 
